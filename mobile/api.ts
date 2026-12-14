@@ -5,7 +5,7 @@ export type CoverResult = {
   title: string;
   authors: string[];
   verified: boolean;
-  timings?: { imageToTextMs: number; googleBooksMs: number | null };
+  timings?: { imageToTextMs: number | null; googleBooksMs: number | null };
   existing: { id: number; isbn: string | null }[];
   confirmation: string;
 };

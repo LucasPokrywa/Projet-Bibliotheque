@@ -3,10 +3,15 @@ import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable,
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { File } from 'expo-file-system';
+import { requireOptionalNativeModule } from 'expo';
+import type { OcrResult } from 'expo-ocr-kit';
 import { StatusBar } from 'expo-status-bar';
 import { ApiError, request, type Book, type CoverResult, type FoundBook } from './api';
 
 type Tab = 'library' | 'add';
+const coverOcr = Platform.OS === 'web' ? null : requireOptionalNativeModule<{
+  recognizeText(uri: string): Promise<OcrResult>;
+}>('ExpoOcrKit');
 const normalize = (value: string) => value.replace(/[\s-]/g, '').toUpperCase();
 const searchable = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function validIsbn(value: string) {
@@ -136,6 +141,55 @@ export default function App() {
     handleError(new Error(message), 'Ouverture de la caméra', 'Impossible d’ouvrir la caméra.');
   }
 
+  async function lookupCoverText(uri: string): Promise<CoverResult | null> {
+    if (!coverOcr) return null;
+    const started = performance.now();
+    let result: OcrResult;
+    try {
+      result = await coverOcr.recognizeText(uri);
+    } catch (error) {
+      if (__DEV__) console.warn('[Couverture] OCR local indisponible', error);
+      return null;
+    } finally {
+      if (__DEV__) console.log(`[Couverture] Lecture sur le téléphone : ${Math.round(performance.now() - started)} ms`);
+    }
+
+    const text = result.text.trim().slice(0, 2000);
+    if (__DEV__) console.log(`[Couverture] Texte lu sur le téléphone :\n${text || '(aucun texte détecté)'}`);
+    if (!text) return null;
+    const prominent = [...result.blocks]
+      .sort((a, b) => {
+        const lineHeight = (block: OcrResult['blocks'][number]) =>
+          block.boundingBox.height / block.text.split('\n').length;
+        return lineHeight(b) - lineHeight(a);
+      })
+      .slice(0, 2)
+      .map(block => block.text)
+      .join(' ')
+      .trim();
+    const query = (prominent || text).slice(0, 300);
+    if (__DEV__) {
+      console.log(`[Couverture] OCR local → POST /v1/livres/cover/text (${text.length} caractères)`);
+      console.log(`[Couverture] Termes de recherche transmis à l’API : ${JSON.stringify(query)}`);
+    }
+    try {
+      const { match } = await request<{ match: CoverResult | null }>('/livres/cover/text', 'POST', {
+        text, query,
+      });
+      if (__DEV__) {
+        const verificationMs = match?.timings?.googleBooksMs;
+        const duration = verificationMs == null ? '' : ` · Google Books : ${verificationMs} ms`;
+        const outcome = match ? 'correspondance confirmée' : 'aucune correspondance fiable, envoi de la photo à Gemini';
+        console.log(`[Couverture] OCR local : ${outcome}${duration}`);
+      }
+      return match;
+    } catch (error) {
+      if (!(error instanceof ApiError) || (error.status !== 404 && error.status < 500)) throw error;
+      if (__DEV__) console.warn('[Couverture] Vérification du texte indisponible, essai par photo', error);
+      return null;
+    }
+  }
+
   async function photographCover() {
     if (!camera.current || !cameraReady || captureLocked.current) return;
     captureLocked.current = true;
@@ -145,6 +199,11 @@ export default function App() {
       const photo = await camera.current.takePictureAsync({ quality: 0.55, base64: Platform.OS === 'web' });
       if (!photo?.uri) throw new Error('La photo n’a pas pu être prise.');
       setPhotographing(false);
+      const localResult = await lookupCoverText(photo.uri);
+      if (localResult) {
+        setCover(localResult);
+        return;
+      }
       const form = new FormData();
       if (Platform.OS === 'web') {
         const data = await fetch(photo.base64 ? `data:image/jpeg;base64,${photo.base64}` : photo.uri);

@@ -3,7 +3,9 @@ set -euo pipefail
 
 channel="${RELEASE_CHANNEL:-production}"
 case "$channel" in production|preview) ;; *) echo 'Canal EAS invalide' >&2; exit 1 ;; esac
-: "${EXPO_TOKEN:?Ajoutez le secret GitHub EXPO_TOKEN}"
+mode="${1:?Indiquez plan, ota ou native}"
+case "$mode" in plan|ota|native) ;; *) echo 'Mode de publication invalide' >&2; exit 1 ;; esac
+if [[ "$mode" != plan ]]; then : "${EXPO_TOKEN:?Ajoutez le secret GitHub EXPO_TOKEN}"; fi
 : "${GH_TOKEN:?La publication requiert le jeton GitHub Actions}"
 : "${GITHUB_REPOSITORY:?Dépôt GitHub absent}"
 
@@ -38,6 +40,11 @@ channel_has_build() {
 }
 
 if [[ "$channel" == preview ]]; then
+  if [[ "$mode" == plan ]]; then
+    echo 'mode=ota' >> "${GITHUB_OUTPUT:?Sortie GitHub Actions absente}"
+    exit 0
+  fi
+  [[ "$mode" == ota ]] || { echo 'Le canal preview est réservé aux OTA de test.' >&2; exit 1; }
   eligible=0
   for platform in android ios; do
     available=$(channel_has_build "$platform")
@@ -77,6 +84,14 @@ if [[ "$current" != null && $(jq -r '.draft' <<< "$current") == false ]]; then
     echo "::error::$tag existe déjà comme préversion. Choisissez une nouvelle version publique."
     exit 1
   fi
+  if [[ "$mode" == plan ]]; then
+    echo 'mode=ota' >> "${GITHUB_OUTPUT:?Sortie GitHub Actions absente}"
+    exit 0
+  fi
+  if [[ "$mode" == native ]]; then
+    echo "La version $tag est déjà publiée. Aucun APK à recompiler."
+    exit 0
+  fi
   # Cas OTA : seul le runtime déclaré par l’APK publié fait foi sur Android.
   gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'mobile-runtime.json' --dir "$work" || {
     echo "::error::La release $tag n’a pas de référence runtime. Publiez une nouvelle version native."
@@ -115,27 +130,27 @@ if git show-ref --verify --quiet "refs/tags/$tag" && [[ $(git rev-list -n 1 "$ta
   echo "::error::Le tag $tag existe déjà sur un autre commit. Augmentez la version."
   exit 1
 fi
-
-# Réutiliser un build du même commit après une interruption côté GitHub.
-eas build:list --platform android --channel production --build-profile production --app-version "$version" \
-  --git-commit-hash "$commit" --limit 10 --json --non-interactive > "$work/builds.json"
-build_id=$(jq -r '[.[] | select(.status == "FINISHED" and (.artifacts.applicationArchiveUrl // .artifacts.buildUrl))][0].id // empty' "$work/builds.json")
-if [[ -z "$build_id" ]]; then
-  if jq -e 'any(.[]; .status == "NEW" or .status == "IN_QUEUE" or .status == "IN_PROGRESS" or .status == "PENDING_CANCEL")' "$work/builds.json" >/dev/null; then
-    echo 'Un build de ce commit est déjà en cours. Relancez le workflow après sa fin.' >&2
-    exit 1
-  fi
-  eas build --platform android --profile production --wait --freeze-credentials --non-interactive --json > "$work/new-build.json"
-  build_id=$(jq -er '.[0] | select(.status == "FINISHED") | .id' "$work/new-build.json")
+if [[ "$mode" == plan ]]; then
+  echo 'mode=native' >> "${GITHUB_OUTPUT:?Sortie GitHub Actions absente}"
+  exit 0
 fi
+[[ "$mode" == native ]] || { echo 'Une nouvelle version nécessite le runner Android local.' >&2; exit 1; }
 
-eas build:view "$build_id" --json > "$work/build.json"
-artifact=$(jq -er 'select(.status == "FINISHED") | (.artifacts.applicationArchiveUrl // .artifacts.buildUrl) | select(startswith("https://"))' "$work/build.json")
-runtime=$(jq -er '(.runtime.version // .runtimeVersion) | select(test("^[0-9a-f]{40,64}$"))' "$work/build.json")
 apk="$work/bibliotheque-$tag.apk"
-curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --output "$apk" "$artifact"
-
 build_tools=$(find "${ANDROID_HOME:?SDK Android absent}/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+[[ -x "$build_tools" && -x "${build_tools%/*}/aapt" ]] || { echo 'Android Build Tools manquants.' >&2; exit 1; }
+command -v unzip >/dev/null
+# Limite les workers, mais laisse assez de métadonnées JVM à R8 et au lint Android.
+: "${GRADLE_OPTS:=-Dorg.gradle.jvmargs=\"-Xmx3g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8\" -Dorg.gradle.workers.max=2 -Dorg.gradle.parallel=false}"
+export GRADLE_OPTS
+env -u GH_TOKEN -u GITHUB_TOKEN eas build --platform android --profile production --local --output "$apk" --freeze-credentials --non-interactive
+runtime=$(unzip -p "$apk" assets/fingerprint)
+[[ "$runtime" =~ ^[0-9a-f]{40,64}$ ]] || { echo 'Empreinte native absente ou invalide dans l’APK.' >&2; exit 1; }
+manifest=$("${build_tools%/*}/aapt" dump xmltree "$apk" AndroidManifest.xml)
+grep -Eq 'expo-channel-name[^[:alnum:]]+production' <<< "$manifest" || {
+  echo 'L’APK doit être configuré pour le canal production.' >&2
+  exit 1
+}
 apk_certificate() {
   "$build_tools" verify --print-certs "$1" |
     sed -nE 's/^.*[Ss]igner.* certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' | tr '[:upper:]' '[:lower:]' | sort -u
@@ -172,9 +187,9 @@ if [[ -n "$previous_certificate" ]]; then
       exit 1
   fi
 fi
-jq -n --arg version "$version" --arg runtime "$runtime" --arg build "$build_id" --arg commit "$commit" \
+jq -n --arg version "$version" --arg runtime "$runtime" --arg commit "$commit" \
   --arg certificate "$certificate" --argjson versionCode "$version_code" \
-  '{version: $version, platform: "android", runtimeVersion: $runtime, buildId: $build, commit: $commit,
+  '{version: $version, platform: "android", runtimeVersion: $runtime, buildLocation: "local", commit: $commit,
     signingCertificateSha256: $certificate, versionCode: $versionCode}' > "$work/mobile-runtime.json"
 
 if [[ "$current" == null ]]; then

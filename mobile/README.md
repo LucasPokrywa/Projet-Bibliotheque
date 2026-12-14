@@ -60,7 +60,8 @@ et le contrôle TypeScript avant de publier quoi que ce soit.
   l’empreinte Android correspond à celle de l’APK publié. Si elle diffère,
   augmentez la version. Les OTA iOS sont publiées seulement lorsqu’un build
   iOS EAS compatible existe déjà sur le même canal.
-- **Nouvelle version**. EAS Build produit un APK Android signé. Le workflow
+- **Nouvelle version**. Le runner Android local produit un APK signé avec
+  `eas build --local`, avec la signature configurée dans EAS. Le workflow
   attend la réussite, vérifie le paquet et la signature, puis publie le tag,
   la GitHub Release et `bibliotheque-vMAJOR.MINOR.PATCH.apk`. GitHub génère
   les notes depuis la version publique précédente. L’asset `mobile-runtime.json`
@@ -103,6 +104,24 @@ et le contrôle TypeScript avant de publier quoi que ce soit.
    `preview` ou `production` concerné. Le projet utilise l’API HTTPS publique
    par défaut. Le dépôt GitHub configuré dans `app.json` doit rester public pour
    que l’application puisse consulter et télécharger les releases sans secret.
+5. Dans GitHub, ouvrez **Settings → Actions → Runners → New self-hosted runner**,
+   sélectionnez **Linux**, puis suivez les commandes d’installation dans un
+   dossier dédié sur la machine de build. À la configuration, ajoutez le label
+   **`mobile-android`** (par exemple avec `--labels mobile-android` dans la
+   commande `./config.sh` proposée), puis démarrez le runner avec `./run.sh` ou
+   son service. Installez `gh`, `jq`, `unzip` et le SDK Android (plateforme 37,
+   Build Tools 37, NDK `27.1.12297006` et CMake) sur cette machine. Faites pointer
+   `ANDROID_HOME` vers le SDK si celui-ci ne se trouve pas dans `~/Android/Sdk`.
+   Le workflow installe Node 22 et Java 17 pour le job et limite les workers Gradle
+   pour maîtriser la mémoire. Comme le dépôt est
+   public, utilisez de préférence une VM ou un compte dédié et réservez ce
+   runner aux workflows de publication de confiance. Les tests et les OTA
+   s’exécutent sur les runners GitHub, même si le runner Android est hors ligne.
+
+Quand une nouvelle version arrive sur `main`, GitHub attend que le runner
+`mobile-android` soit en ligne avant de compiler. Si la version est déjà
+publiée, le runner local n’est pas sollicité. La signature EAS et le secret
+`EXPO_TOKEN` restent les mêmes que pour un build distant.
 
 ### Tester OTA et APK
 
@@ -123,6 +142,22 @@ télécharger, puis fermez et rouvrez l’application. Elle s’applique
 automatiquement au prochain démarrage après son téléchargement. Le démarrage
 utilise la version disponible sur l’appareil immédiatement, y compris hors
 ligne. Expo Go et les builds de développement ne sont pas un test OTA.
+
+Sur Linux ou macOS avec le SDK Android et un JDK configurés, l’APK preview
+peut aussi être compilé sur votre machine. La connexion Expo reste nécessaire
+pour retrouver le projet et sa signature EAS.
+
+```bash
+# Depuis mobile. Utilisez un checkout sans dossier android/ généré pour tester
+# la même configuration native que GitHub Actions.
+npx eas-cli@28.3.1 build --platform android --profile preview --local --output ./bibliotheque-preview.apk
+```
+
+Ce build local ne crée pas de build terminé dans l’historique EAS Build. Le
+workflow `preview` exige cette référence distante pour vérifier la
+compatibilité. Avec l’APK local, testez l’OTA en publiant manuellement sur
+`preview` depuis le même état natif, avec `npx eas-cli@28.3.1 update --channel preview --environment preview --platform android`.
+EAS ne servira la mise à jour qu’aux APK du même runtime.
 
 Pour tester une mise à jour native, installez un APK **production** intégrant
 ce système, puis publiez une version supérieure avec le workflow. L’application

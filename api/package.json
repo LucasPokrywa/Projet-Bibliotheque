@@ -23,6 +23,7 @@
     "test:integration": "npm run build && node --test test/integration.mjs test/prisma.mjs",
     "test:errors": "npm run build && node --test test/errors.mjs",
     "test:isbn-scan": "npm run build && node --test test/isbn-scan.mjs",
+    "test:cover": "npm run build && node --test test/cover.mjs",
     "test:cookies": "npm run build && node --test test/cookies.mjs",
     "prisma:generate": "prisma generate",
     "prestart:dev": "prisma generate",

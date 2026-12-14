@@ -41,5 +41,6 @@ Dockerfile
 **/venv
 **/__pycache__
 **/*.pyc
+**/test_*.py
 
 src/generated/prisma

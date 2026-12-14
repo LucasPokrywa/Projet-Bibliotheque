@@ -15,7 +15,7 @@ le marquer comme lu.
 - Ajout automatique au catalogue, sans saisie manuelle du titre ou des auteurs.
 - Bibliothèque privée : ajout, retrait via l’API et suivi de lecture.
 - Profil du compte connecté sur `/profil/pseudo` ; bibliothèque sur `/bibliotheque`.
-- Application mobile : connexion, scan EAN-13, recherche et suivi des livres.
+- Application mobile : connexion, scan EAN-13, reconnaissance de couverture et suivi des livres.
 - Déploiement Docker Compose avec HTTPS, contrôles de santé et scripts de sauvegarde.
 
 Les profils et bibliothèques ne sont pas publics. L’API détermine l’utilisateur
@@ -27,7 +27,7 @@ Les profils et bibliothèques ne sont pas publics. L’API détermine l’utilis
 | --- | --- |
 | [`front/`](front/) | Site Astro 7, compilé en fichiers statiques et servi par Caddy |
 | [`api/`](api/) | API NestJS 12 / TypeScript, accès PostgreSQL avec Prisma ORM 7, routes sous `/v1` |
-| [`api/python_script/`](api/python_script/) | Recherche des métadonnées des livres par ISBN |
+| [`api/python_script/`](api/python_script/) | Recherche par ISBN et reconnaissance des couvertures |
 | [`bdd/`](bdd/) | PostgreSQL 18, initialisation SQL et migrations |
 | [`mobile/`](mobile/) | Application React Native / Expo |
 | [`ops/`](ops/) | Configuration HTTPS, procédures et unités systemd |
@@ -63,10 +63,12 @@ NODE_ENV=development
 Pour générer une valeur aléatoire, utiliser `openssl rand -hex 32`.
 Choisir des valeurs différentes pour le mot de passe PostgreSQL et la clé JWT.
 
-Pour Google Books, créer si nécessaire `api/python_script/.env` :
+Pour activer la reconnaissance de couverture, créer `api/python_script/.env` :
 
 ```dotenv
 GOOGLE_BOOKS_API_KEY=votre_cle_google_books
+GEMINI_API_KEY=votre_cle_gemini
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
 Compose transmet ce fichier facultatif à l’API. Ne pas versionner les fichiers
@@ -150,6 +152,8 @@ La session dure une heure et peut être révoquée à la déconnexion.
 | GET | `/v1/livres` | Lister les 100 premiers livres du catalogue |
 | GET | `/v1/livres/:id` | Consulter un livre |
 | POST | `/v1/livres/isbn` | Rechercher et enregistrer automatiquement un ISBN |
+| POST | `/v1/livres/cover` | Reconnaître une couverture sans enregistrer le livre |
+| POST | `/v1/livres/cover/confirm` | Confirmer le résultat et l’ajouter à sa bibliothèque |
 | GET | `/v1/livres/isbn/:isbn` | Rechercher sans écrire en base |
 | GET | `/v1/bibliotheque` | Lire sa bibliothèque |
 | POST | `/v1/bibliotheque` | Ajouter un livre avec `{ "livre_id": 123 }` |
@@ -194,8 +198,18 @@ npm start
 L’API de production est utilisée par défaut. `EXPO_PUBLIC_API_URL` permet de
 choisir une autre adresse accessible depuis le téléphone, sans suffixe `/v1`.
 Un téléphone physique permet de tester le scan avec la caméra.
+Dans **Ajouter un livre**, choisissez **Photographier une couverture**. La version
+de développement tente de lire le texte sur le téléphone et de l’identifier dans
+Google Books. Elle utilise Gemini si la correspondance est incertaine, ou avec
+Expo Go. Vérifiez le titre et les auteurs, puis confirmez l’ajout. Cette recherche
+par photo n’attribue aucun ISBN aux nouvelles fiches.
 Voir le [guide mobile](mobile/README.md) et les [profils EAS](mobile/eas.json)
 pour la configuration et les builds Android/iOS.
+
+Les mises à jour mobiles utilisent EAS Update. Les nouvelles versions Android
+signées sont publiées sur [GitHub Releases](https://github.com/LucasPokrywa/Projet-Bibliotheque/releases).
+Le [guide de publication mobile](mobile/README.md#publier-une-version-mobile)
+décrit le secret `EXPO_TOKEN`, le test du canal `preview` et la création d’un APK.
 
 ## Déploiement sur le VPS
 

@@ -2,12 +2,19 @@
 
 Application Expo pour Android et iOS. Connexion obligatoire avec un compte créé sur le site, bibliothèque personnelle et ajout par ISBN saisi ou code-barres EAN-13 scanné. Le scan ou la saisie recherche et enregistre d'abord le livre dans le catalogue (`POST /v1/livres/isbn`), puis demande confirmation avant de l'ajouter à la bibliothèque (`POST /v1/bibliotheque`).
 
+Dans **Ajouter un livre**, choisissez **Photographier une couverture** si vous
+n’avez pas le code-barres. L’application vous montre le titre et les auteurs
+reconnus et indique si Google Books les a vérifiés. Confirmez le résultat, ou
+choisissez une fiche existante si l’application en affiche. Cette confirmation
+enregistre le livre au catalogue si nécessaire et l’ajoute à votre bibliothèque.
+
 ## Démarrer
+
+Le projet utilise Expo SDK 58. Pour ouvrir l’application sur un téléphone, utilisez Expo Go pour le SDK 58.
 
 ```bash
 cd mobile
-npm install
-npx expo install --fix
+npm ci
 npm start
 ```
 

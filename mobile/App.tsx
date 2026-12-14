@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { File } from 'expo-file-system';
 import { StatusBar } from 'expo-status-bar';
-import { ApiError, request, type Book, type FoundBook } from './api';
+import { ApiError, request, type Book, type CoverResult, type FoundBook } from './api';
 
 type Tab = 'library' | 'add';
 const normalize = (value: string) => value.replace(/[\s-]/g, '').toUpperCase();
@@ -32,19 +33,28 @@ export default function App() {
   const [found, setFound] = useState<FoundBook | null>(null);
   const [scanning, setScanning] = useState(false);
   const scanLocked = useRef(false);
+  const [photographing, setPhotographing] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [cover, setCover] = useState<CoverResult | null>(null);
+  const camera = useRef<CameraView>(null);
+  const captureLocked = useRef(false);
   const [permission, askPermission] = useCameraPermissions();
   const [message, setMessage] = useState('');
 
-  const handleError = useCallback((error: unknown) => {
-    if (error instanceof ApiError && error.status === 401) {
-      setAuthenticated(false); setFound(null); setScanning(false);
+  const handleError = useCallback((error: unknown, action = 'Application mobile', displayMessage?: string) => {
+    if (__DEV__) {
+      const status = error instanceof ApiError ? ` (HTTP ${error.status})` : '';
+      console.error(`[${action}]${status}`, error);
     }
-    setMessage(error instanceof Error ? error.message : 'Connexion impossible. Vérifiez votre réseau.');
+    if (error instanceof ApiError && error.status === 401) {
+      setAuthenticated(false); setFound(null); setScanning(false); setPhotographing(false); setCover(null);
+    }
+    setMessage(displayMessage ?? (error instanceof Error ? error.message : 'Connexion impossible. Vérifiez votre réseau.'));
   }, []);
 
   const refresh = useCallback(async () => {
     try { setBooks(await request<Book[]>('/bibliotheque')); }
-    catch (error) { handleError(error); }
+    catch (error) { handleError(error, 'Chargement de la bibliothèque'); }
   }, [handleError]);
 
   useEffect(() => {
@@ -59,24 +69,24 @@ export default function App() {
     try {
       await request('/auth/login', 'POST', { email: email.trim(), mot_de_passe: password });
       setPassword(''); setAuthenticated(true); await refresh();
-    } catch (error) { handleError(error); }
+    } catch (error) { handleError(error, 'Connexion'); }
     finally { setLoading(false); }
   }
 
   async function logout() {
     setLoading(true);
     try { await request('/auth/logout', 'POST'); }
-    catch (error) { handleError(error); }
-    finally { setAuthenticated(false); setBooks([]); setFound(null); setScanning(false); setLoading(false); setMessage(''); }
+    catch (error) { handleError(error, 'Déconnexion'); }
+    finally { setAuthenticated(false); setBooks([]); setFound(null); setScanning(false); setPhotographing(false); setCover(null); setLoading(false); setMessage(''); }
   }
 
   async function lookup(raw: string) {
     const value = normalize(raw);
-    setIsbn(value); setFound(null); setScanning(false);
+    setIsbn(value); setFound(null); setCover(null); setScanning(false);
     if (!validIsbn(value)) { setMessage('Saisissez un ISBN-10 ou ISBN-13 valide.'); return; }
     setLoading(true); setMessage('');
     try { setFound(await request<FoundBook>('/livres/isbn', 'POST', { isbn: value })); }
-    catch (error) { handleError(error); }
+    catch (error) { handleError(error, 'Recherche par ISBN'); }
     finally { setLoading(false); }
   }
 
@@ -104,11 +114,76 @@ export default function App() {
     finally { setUpdatingBook(null); }
   }
 
-  async function openCamera() {
+  async function openCamera(mode: 'isbn' | 'cover') {
     setMessage('');
-    const access = permission?.granted ? permission : await askPermission();
-    if (!access.granted) { setMessage('Autorisez la caméra dans les paramètres pour scanner un ISBN.'); return; }
-    scanLocked.current = false; setScanning(true); setFound(null);
+    try {
+      const access = permission?.granted ? permission : await askPermission();
+      if (!access.granted) { setMessage('Autorisez la caméra dans les paramètres pour scanner ou photographier un livre.'); return; }
+      scanLocked.current = false;
+      setCameraReady(false);
+      setScanning(mode === 'isbn');
+      setPhotographing(mode === 'cover');
+      setFound(null);
+      setCover(null);
+    } catch (error) {
+      handleError(error, 'Autorisation de la caméra', 'Impossible d’accéder à la caméra.');
+    }
+  }
+
+  function handleCameraError({ message }: { message: string }) {
+    setScanning(false);
+    setPhotographing(false);
+    handleError(new Error(message), 'Ouverture de la caméra', 'Impossible d’ouvrir la caméra.');
+  }
+
+  async function photographCover() {
+    if (!camera.current || !cameraReady || captureLocked.current) return;
+    captureLocked.current = true;
+    setLoading(true);
+    setMessage('');
+    try {
+      const photo = await camera.current.takePictureAsync({ quality: 0.55, base64: Platform.OS === 'web' });
+      if (!photo?.uri) throw new Error('La photo n’a pas pu être prise.');
+      setPhotographing(false);
+      const form = new FormData();
+      if (Platform.OS === 'web') {
+        const data = await fetch(photo.base64 ? `data:image/jpeg;base64,${photo.base64}` : photo.uri);
+        form.append('image', await data.blob(), 'couverture.jpg');
+      } else {
+        form.append('image', new File(photo.uri));
+      }
+      const result = await request<CoverResult>('/livres/cover', 'POST', form);
+      if (__DEV__ && result.timings) {
+        const { imageToTextMs, googleBooksMs } = result.timings;
+        const verification = googleBooksMs === null ? 'non lancée' : `${googleBooksMs} ms`;
+        console.log(`[Couverture] Image → texte (Gemini) : ${imageToTextMs} ms · Vérification (Google Books) : ${verification}`);
+      }
+      setCover(result);
+    } catch (error) {
+      const displayMessage = error instanceof ApiError && error.status === 413
+        ? 'La photo dépasse 3 Mio. Essayez de reprendre la couverture.'
+        : undefined;
+      handleError(error, 'Photo de couverture', displayMessage);
+    }
+    finally { captureLocked.current = false; setLoading(false); }
+  }
+
+  async function confirmCover(livreId?: number) {
+    if (!cover || loading || captureLocked.current) return;
+    captureLocked.current = true;
+    setLoading(true);
+    setMessage('');
+    try {
+      await request('/livres/cover/confirm', 'POST', {
+        confirmation: cover.confirmation,
+        ...(livreId === undefined ? {} : { livre_id: livreId }),
+      });
+      setCover(null);
+      setIsbn('');
+      setMessage('Livre ajouté à votre bibliothèque.');
+      await refresh();
+    } catch (error) { handleError(error, 'Confirmation de la couverture'); }
+    finally { captureLocked.current = false; setLoading(false); }
   }
 
   const button = (label: string, action: () => void, disabled = false) => (
@@ -133,10 +208,10 @@ export default function App() {
         {button(loading ? 'Connexion…' : 'Se connecter', () => void login(), loading || !email || !password)}
         {!!message && <Text style={styles.error} accessibilityRole="alert">{message}</Text>}
       </KeyboardAvoidingView> : <>
-        <View style={styles.header}><Text style={styles.title}>Ma Bibliothèque</Text><Pressable accessibilityRole="button" onPress={() => void logout()}><Text style={styles.link}>Déconnexion</Text></Pressable></View>
+        <View style={styles.header}><Text style={styles.title}>Ma Bibliothèque</Text><Pressable accessibilityRole="button" disabled={loading} onPress={() => void logout()}><Text style={styles.link}>Déconnexion</Text></Pressable></View>
         <View style={styles.tabs}>
-          <Pressable accessibilityRole="tab" accessibilityState={{ selected: tab === 'library' }} onPress={() => { setTab('library'); setMessage(''); void refresh(); }} style={[styles.tab, tab === 'library' && styles.selected]}><Text>Mes livres</Text></Pressable>
-          <Pressable accessibilityRole="tab" accessibilityState={{ selected: tab === 'add' }} onPress={() => { setTab('add'); setMessage(''); }} style={[styles.tab, tab === 'add' && styles.selected]}><Text>Ajouter un livre</Text></Pressable>
+          <Pressable accessibilityRole="tab" disabled={loading} accessibilityState={{ selected: tab === 'library' }} onPress={() => { setTab('library'); setMessage(''); setPhotographing(false); void refresh(); }} style={[styles.tab, tab === 'library' && styles.selected]}><Text>Mes livres</Text></Pressable>
+          <Pressable accessibilityRole="tab" disabled={loading} accessibilityState={{ selected: tab === 'add' }} onPress={() => { setTab('add'); setMessage(''); }} style={[styles.tab, tab === 'add' && styles.selected]}><Text>Ajouter un livre</Text></Pressable>
         </View>
         {!!message && <Text style={styles.notice} accessibilityRole="alert">{message}</Text>}
         {tab === 'library' ? <View style={styles.content}>
@@ -155,16 +230,34 @@ export default function App() {
           {scanning ? <>
             <Text style={styles.subtitle}>Placez le code-barres du livre dans le cadre.</Text>
             <CameraView style={styles.camera} barcodeScannerSettings={{ barcodeTypes: ['ean13', 'ean8', 'upc_a'] }}
+              onMountError={handleCameraError}
               onBarcodeScanned={({ data }) => { if (scanLocked.current) return; scanLocked.current = true; void lookup(data); }} />
             {button('Annuler le scan', () => setScanning(false))}
-          </> : <>
+          </> : photographing ? <>
+            <Text style={styles.subtitle}>Placez la couverture entière dans le cadre.</Text>
+            <CameraView ref={camera} style={styles.camera} pictureSize="1920x1080" onCameraReady={() => setCameraReady(true)}
+              onMountError={handleCameraError} />
+            {button('Prendre la photo', () => void photographCover(), loading || !cameraReady)}
+            {button('Annuler', () => setPhotographing(false), loading)}
+          </> : <ScrollView keyboardShouldPersistTaps="handled">
             <Text style={styles.subtitle}>Scanner le code-barres ISBN avec la caméra</Text>
-            {button('Ouvrir la caméra', () => void openCamera())}
+            {button('Scanner un ISBN', () => void openCamera('isbn'), loading)}
+            {button('Photographier une couverture', () => void openCamera('cover'), loading)}
             <Text style={styles.subtitle}>Ou écrire l’ISBN</Text>
             <TextInput style={styles.input} placeholder="9782070612758" accessibilityLabel="ISBN du livre" keyboardType="default" autoCapitalize="characters" value={isbn} onChangeText={value => { setIsbn(value); setFound(null); }} maxLength={24} />
             {button(loading ? 'Recherche…' : 'Rechercher ce livre', () => void lookup(isbn), loading || !isbn.trim())}
+            {loading && !found && !cover && <ActivityIndicator accessibilityLabel="Recherche en cours" />}
             {found && <View style={styles.card}><Text style={styles.bookTitle}>{found.title || 'Titre indisponible'}</Text><Text>{found.authors.join(', ') || 'Auteur inconnu'}</Text><Text style={styles.meta}>ISBN {isbn}</Text>{button(loading ? 'Ajout…' : 'Ajouter à ma bibliothèque', () => void add(), loading)}</View>}
-          </>}
+            {cover && <View style={styles.card}>
+              <Text style={styles.bookTitle}>{cover.title}</Text>
+              <Text>{cover.authors.join(', ')}</Text>
+              <Text style={styles.meta}>{cover.verified ? 'Titre et auteurs vérifiés avec Google Books' : 'Résultat non vérifié. Contrôlez le titre et les auteurs.'}</Text>
+              {cover.existing.length ? cover.existing.map(match => <View key={match.id}>
+                {button(match.isbn ? `Ajouter la fiche ISBN ${match.isbn}` : 'Ajouter la fiche existante sans ISBN', () => void confirmCover(match.id), loading)}
+              </View>) : button(loading ? 'Ajout…' : 'Confirmer et ajouter à ma bibliothèque', () => void confirmCover(), loading)}
+              {button('Annuler', () => setCover(null), loading)}
+            </View>}
+          </ScrollView>}
         </View>}
       </>}
   </SafeAreaView></SafeAreaProvider>;

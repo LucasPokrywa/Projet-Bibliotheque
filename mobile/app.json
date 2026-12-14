@@ -17,7 +17,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Autorisez la caméra pour scanner le code-barres ISBN d’un livre.",
+          "cameraPermission": "Autorisez la caméra pour scanner un ISBN ou photographier la couverture d’un livre.",
           "recordAudioAndroid": false
         }
       ]

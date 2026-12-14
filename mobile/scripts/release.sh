@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+channel="${RELEASE_CHANNEL:-production}"
+case "$channel" in production|preview) ;; *) echo 'Canal EAS invalide' >&2; exit 1 ;; esac
+: "${EXPO_TOKEN:?Ajoutez le secret GitHub EXPO_TOKEN}"
+: "${GH_TOKEN:?La publication requiert le jeton GitHub Actions}"
+: "${GITHUB_REPOSITORY:?Dépôt GitHub absent}"
+
+node --experimental-strip-types scripts/sync-version.mjs
+version=$(jq -er '.expo.version' app.json)
+package=$(jq -er '.expo.android.package' app.json)
+tag="v$version"
+commit=$(git rev-parse HEAD)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+fingerprint() {
+  eas fingerprint:generate --platform "$1" --environment "$channel" --non-interactive --json |
+    jq -er '.hash | select(test("^[0-9a-f]{40,64}$"))'
+}
+
+publish_ota() {
+  local platform=$1 runtime=$2
+  eas update --channel "$channel" --environment "$channel" --platform "$platform" \
+    --message "Mobile $tag (${commit:0:12}, $platform)" --non-interactive
+  echo "OTA $channel/$platform publiée pour $runtime."
+}
+
+compatible_build() {
+  eas build:list --platform "$1" --channel "$channel" --runtime-version "$2" \
+    --status finished --limit 1 --json --non-interactive | jq -er 'if length > 0 then "yes" else "no" end'
+}
+
+channel_has_build() {
+  eas build:list --platform "$1" --channel "$channel" --status finished \
+    --limit 1 --json --non-interactive | jq -er 'if length > 0 then "yes" else "no" end'
+}
+
+if [[ "$channel" == preview ]]; then
+  eligible=0
+  for platform in android ios; do
+    available=$(channel_has_build "$platform")
+    if [[ "$available" == no ]]; then
+      echo "::notice::Aucun build preview $platform enregistré."
+      continue
+    fi
+    runtime=$(fingerprint "$platform")
+    compatible=$(compatible_build "$platform" "$runtime")
+    if [[ "$compatible" == yes ]]; then
+      publish_ota "$platform" "$runtime"
+      eligible=1
+    else
+      echo "::notice::Aucun build preview $platform pour $runtime. Aucun OTA envoyé à cette plateforme."
+    fi
+  done
+  if [[ "$eligible" == 0 ]]; then
+    echo 'Construisez d’abord un APK avec le profil preview, puis relancez le workflow.' >&2
+    exit 1
+  fi
+  exit 0
+fi
+
+# Lire toutes les releases avant de décider. Une panne API ne peut pas déclencher un nouveau build.
+gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$work/releases.json"
+latest=$(jq -r '.[][] | select(.draft == false and .prerelease == false) | .tag_name |
+  select(test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))' "$work/releases.json" |
+  sort -V | tail -n 1)
+current=$(jq -c --arg tag "$tag" '[.[][] | select(.tag_name == $tag)][0] // null' "$work/releases.json")
+if [[ -n "$latest" && $(printf '%s\n' "$latest" "$tag" | sort -V | tail -n 1) != "$tag" ]]; then
+  echo "::error::La version $tag est antérieure à $latest. Augmentez mobile/app.json."
+  exit 1
+fi
+
+if [[ "$current" != null && $(jq -r '.draft' <<< "$current") == false ]]; then
+  if [[ $(jq -r '.prerelease' <<< "$current") != false ]]; then
+    echo "::error::$tag existe déjà comme préversion. Choisissez une nouvelle version publique."
+    exit 1
+  fi
+  # Cas OTA : seul le runtime déclaré par l’APK publié fait foi sur Android.
+  gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'mobile-runtime.json' --dir "$work" || {
+    echo "::error::La release $tag n’a pas de référence runtime. Publiez une nouvelle version native."
+    exit 1
+  }
+  released_runtime=$(jq -er --arg version "$version" '
+    select(.version == $version and .platform == "android") | .runtimeVersion | select(test("^[0-9a-f]{40,64}$"))' "$work/mobile-runtime.json")
+  android_runtime=$(fingerprint android)
+  if [[ "$android_runtime" != "$released_runtime" ]]; then
+    echo "::error::Runtime Android modifié ($released_runtime → $android_runtime). Augmentez la version dans mobile/app.json et lancez npm run version:sync. Aucun OTA production publié."
+    exit 1
+  fi
+  ios_available=$(channel_has_build ios)
+  ios_compatible=no
+  if [[ "$ios_available" == yes ]]; then
+    ios_runtime=$(fingerprint ios)
+    ios_compatible=$(compatible_build ios "$ios_runtime")
+  fi
+  publish_ota android "$android_runtime"
+  if [[ "$ios_compatible" == yes ]]; then
+    publish_ota ios "$ios_runtime"
+  else
+    echo "::notice::Aucun build iOS production compatible. OTA iOS ignoré."
+  fi
+  exit 0
+fi
+
+# Nouvelle version : préserver les tags existants et ne reprendre que nos propres brouillons.
+marker="<!-- mobile-release:$commit -->"
+if [[ "$current" != null ]] && ! jq -e --arg marker "$marker" --arg commit "$commit" '
+  .draft and (.body | contains($marker)) and .target_commitish == $commit' <<< "$current" >/dev/null; then
+  echo "::error::Un brouillon $tag existe déjà pour une autre publication."
+  exit 1
+fi
+if git show-ref --verify --quiet "refs/tags/$tag" && [[ $(git rev-list -n 1 "$tag") != "$commit" ]]; then
+  echo "::error::Le tag $tag existe déjà sur un autre commit. Augmentez la version."
+  exit 1
+fi
+
+# Réutiliser un build du même commit après une interruption côté GitHub.
+eas build:list --platform android --channel production --build-profile production --app-version "$version" \
+  --git-commit-hash "$commit" --limit 10 --json --non-interactive > "$work/builds.json"
+build_id=$(jq -r '[.[] | select(.status == "FINISHED" and (.artifacts.applicationArchiveUrl // .artifacts.buildUrl))][0].id // empty' "$work/builds.json")
+if [[ -z "$build_id" ]]; then
+  if jq -e 'any(.[]; .status == "NEW" or .status == "IN_QUEUE" or .status == "IN_PROGRESS" or .status == "PENDING_CANCEL")' "$work/builds.json" >/dev/null; then
+    echo 'Un build de ce commit est déjà en cours. Relancez le workflow après sa fin.' >&2
+    exit 1
+  fi
+  eas build --platform android --profile production --wait --freeze-credentials --non-interactive --json > "$work/new-build.json"
+  build_id=$(jq -er '.[0] | select(.status == "FINISHED") | .id' "$work/new-build.json")
+fi
+
+eas build:view "$build_id" --json > "$work/build.json"
+artifact=$(jq -er 'select(.status == "FINISHED") | (.artifacts.applicationArchiveUrl // .artifacts.buildUrl) | select(startswith("https://"))' "$work/build.json")
+runtime=$(jq -er '(.runtime.version // .runtimeVersion) | select(test("^[0-9a-f]{40,64}$"))' "$work/build.json")
+apk="$work/bibliotheque-$tag.apk"
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --output "$apk" "$artifact"
+
+build_tools=$(find "${ANDROID_HOME:?SDK Android absent}/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+apk_certificate() {
+  "$build_tools" verify --print-certs "$1" |
+    sed -nE 's/^.*[Ss]igner.* certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' | tr '[:upper:]' '[:lower:]' | sort -u
+}
+apk_version_code() {
+  sed -n "s/^package:.* versionCode='\([1-9][0-9]*\)'.*/\1/p"
+}
+certificate=$(apk_certificate "$apk")
+[[ "$certificate" =~ ^[0-9a-f]{64}$ ]] || { echo 'Impossible de déterminer un certificat APK unique' >&2; exit 1; }
+badging=$("${build_tools%/*}/aapt" dump badging "$apk")
+grep -F "package: name='$package'" <<< "$badging" | grep -F "versionName='$version'" >/dev/null
+version_code=$(apk_version_code <<< "$badging")
+[[ "$version_code" =~ ^[1-9][0-9]*$ ]] || { echo 'Code de version Android invalide' >&2; exit 1; }
+
+previous_assets=$(jq -r --arg tag "$latest" '.[][] | select(.tag_name == $tag) | .assets[]?.name' "$work/releases.json")
+previous_certificate=''
+previous_code=''
+if grep -Fxq 'mobile-runtime.json' <<< "$previous_assets"; then
+  mkdir "$work/previous"
+  gh release download "$latest" --repo "$GITHUB_REPOSITORY" --pattern 'mobile-runtime.json' --dir "$work/previous"
+  previous_certificate=$(jq -er '.signingCertificateSha256' "$work/previous/mobile-runtime.json")
+  previous_code=$(jq -er '.versionCode' "$work/previous/mobile-runtime.json")
+elif grep -Fxq 'bibliotheque.apk' <<< "$previous_assets"; then
+  # Migration de la release historique v1.0.0, qui ne publiait pas de métadonnées.
+  mkdir "$work/previous"
+  gh release download "$latest" --repo "$GITHUB_REPOSITORY" --pattern 'bibliotheque.apk' --dir "$work/previous"
+  previous_certificate=$(apk_certificate "$work/previous/bibliotheque.apk")
+  previous_code=$("${build_tools%/*}/aapt" dump badging "$work/previous/bibliotheque.apk" | apk_version_code)
+  [[ "$previous_certificate" =~ ^[0-9a-f]{64}$ ]] || { echo 'Certificat de l’ancien APK introuvable' >&2; exit 1; }
+fi
+if [[ -n "$previous_certificate" ]]; then
+  if [[ ! "$previous_code" =~ ^[1-9][0-9]*$ || "$previous_certificate" != "$certificate" ]] || (( previous_code >= version_code )); then
+      echo 'Le certificat Android a changé ou le code de version n’a pas augmenté. Mise à jour native impossible.' >&2
+      exit 1
+  fi
+fi
+jq -n --arg version "$version" --arg runtime "$runtime" --arg build "$build_id" --arg commit "$commit" \
+  --arg certificate "$certificate" --argjson versionCode "$version_code" \
+  '{version: $version, platform: "android", runtimeVersion: $runtime, buildId: $build, commit: $commit,
+    signingCertificateSha256: $certificate, versionCode: $versionCode}' > "$work/mobile-runtime.json"
+
+if [[ "$current" == null ]]; then
+  notes=(--generate-notes --notes "$marker")
+  if [[ -n "$latest" ]]; then notes+=(--notes-start-tag "$latest"); fi
+  gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$commit" --title "Ma Bibliothèque $tag" "${notes[@]}"
+fi
+gh release upload "$tag" "$apk" "$work/mobile-runtime.json" --repo "$GITHUB_REPOSITORY" --clobber
+gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest

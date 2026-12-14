@@ -36,3 +36,98 @@ L’API HTTPS de production est configurée par défaut. Pour tester une API loc
 définissez `EXPO_PUBLIC_API_URL` sur une adresse accessible depuis le téléphone.
 
 L'authentification utilise le cookie de session HttpOnly de l'API, transmis par les appels natifs avec `credentials: 'include'`. La session expire au bout d'une heure ; l'application demande une nouvelle connexion si l'API répond 401. Le comportement de conservation du cookie après fermeture dépend du système et du client natif ; une nouvelle connexion peut être nécessaire. La création de compte reste disponible sur le site web.
+
+## Publier une version mobile
+
+`app.json` est la source de la version publique au format `MAJOR.MINOR.PATCH`.
+Une modification native ou une nouvelle version publique nécessite un APK.
+Pour préparer cette version, modifiez `expo.version` dans `app.json`, puis lancez :
+
+```bash
+cd mobile
+npm run version:sync
+npm run version:check
+npm test
+npm run typecheck
+```
+
+Commitez `app.json`, `package.json` et `package-lock.json`. Le workflow
+**Mobile release** tourne pour les changements dans `mobile/` sur `main` et
+peut aussi être lancé manuellement depuis **Actions**. Il attend les tests
+et le contrôle TypeScript avant de publier quoi que ce soit.
+
+- **Version inchangée**. Le workflow publie sur EAS Update seulement si
+  l’empreinte Android correspond à celle de l’APK publié. Si elle diffère,
+  augmentez la version. Les OTA iOS sont publiées seulement lorsqu’un build
+  iOS EAS compatible existe déjà sur le même canal.
+- **Nouvelle version**. EAS Build produit un APK Android signé. Le workflow
+  attend la réussite, vérifie le paquet et la signature, puis publie le tag,
+  la GitHub Release et `bibliotheque-vMAJOR.MINOR.PATCH.apk`. GitHub génère
+  les notes depuis la version publique précédente. L’asset `mobile-runtime.json`
+  fournit l’empreinte du binaire, son certificat et son `versionCode` au workflow.
+- **Canal preview**. Lancez le workflow manuellement sur `main` avec
+  `channel=preview`. Il publie une OTA de test pour les runtimes déjà construits
+  sur `preview`. Il faut d’abord installer un build preview. Une nouvelle
+  empreinte nécessite un nouveau build preview.
+
+### Configuration à faire une fois
+
+1. Dans Expo, créez un jeton de compte ou de robot autorisé à construire et à
+   publier sur le projet EAS existant `ma-bibliotheque`. Ajoutez-le dans GitHub,
+   **Settings → Secrets and variables → Actions → New repository secret**, sous
+   le nom `EXPO_TOKEN`. GitHub fournit son propre `GITHUB_TOKEN` au workflow
+   avec `contents: write`. Aucun jeton GitHub personnel n’est nécessaire.
+2. Vérifiez le lien avec le projet existant et ses canaux. Exécutez `channel:create`
+   seulement pour un canal absent. Utilisez des canaux reliés aux branches EAS
+   de même nom pour simplifier les tests et le suivi.
+
+   ```bash
+   cd mobile
+   npx eas-cli@28.3.1 login
+   npx eas-cli@28.3.1 project:info
+   npx eas-cli@28.3.1 channel:list
+   npx eas-cli@28.3.1 channel:create preview
+   npx eas-cli@28.3.1 channel:create production
+   npx eas-cli@28.3.1 credentials --platform android
+   ```
+
+3. Configurez dans EAS **la clé de signature de l’APK Android déjà distribué**.
+   Ne générez pas une nouvelle clé pour remplacer un APK installé. Vérifiez
+   aussi que le prochain `versionCode` EAS sera supérieur au précédent. Si la
+   version distante doit être initialisée, utilisez
+   `npx eas-cli@28.3.1 build:version:set --platform android --profile production`
+   et indiquez le code du dernier APK. EAS l’incrémente au build suivant. Le
+   workflow refusera de publier un APK incompatible avec la version précédente.
+4. Réservez les valeurs `EXPO_PUBLIC_*` aux données publiques. Pour changer
+   l’adresse de l’API, configurez `EXPO_PUBLIC_API_URL` dans l’environnement EAS
+   `preview` ou `production` concerné. Le projet utilise l’API HTTPS publique
+   par défaut. Le dépôt GitHub configuré dans `app.json` doit rester public pour
+   que l’application puisse consulter et télécharger les releases sans secret.
+
+### Tester OTA et APK
+
+```bash
+# Depuis mobile. Produit un APK de test avec le canal preview.
+npm ci
+npm test
+npm run typecheck
+npx eas-cli@28.3.1 build --platform android --profile preview --wait
+
+# Après un changement JavaScript compatible présent sur main.
+gh workflow run mobile-release.yml --ref main -f channel=preview
+npx eas-cli@28.3.1 update:list --branch preview --platform android
+```
+
+Installez l’APK preview, ouvrez-le en ligne, laissez la mise à jour se
+télécharger, puis fermez et rouvrez l’application. Elle s’applique
+automatiquement au prochain démarrage après son téléchargement. Le démarrage
+utilise la version disponible sur l’appareil immédiatement, y compris hors
+ligne. Expo Go et les builds de développement ne sont pas un test OTA.
+
+Pour tester une mise à jour native, installez un APK **production** intégrant
+ce système, puis publiez une version supérieure avec le workflow. L’application
+propose le téléchargement de l’APK via le navigateur. Ouvrez ensuite le fichier
+téléchargé et confirmez l’installation dans Android, qui peut demander une
+autorisation d’installation au navigateur. OTA et installation d’APK sont deux
+parcours distincts. L’ancien APK `1.0.0` ne possède pas encore la notification :
+installez la première nouvelle version manuellement depuis GitHub Releases.

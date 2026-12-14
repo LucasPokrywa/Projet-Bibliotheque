@@ -157,13 +157,18 @@ describe('Recherche ISBN', () => {
     },
   );
 
-  it('normalise les tirets', async () => {
-    const dto = plainToInstance(IsbnDto, { isbn: '978-2-07-061275-8' });
-    expect(dto.isbn).toBe('9782070612758');
+  it.each([
+    ['978-2-07-061275-8', '9782070612758'],
+    ['2-07-061275-9', '9782070612758'],
+    ['080442957x', '9780804429573'],
+    ['9791035805340', '9791035805340'],
+  ])('normalise %s en %s', async (isbn, expected) => {
+    const dto = plainToInstance(IsbnDto, { isbn });
+    expect(dto.isbn).toBe(expected);
     expect(await validate(dto)).toEqual([]);
   });
 
-  it.each(['9782070612750', '123; touch /tmp/test', '', 9782070612758])(
+  it.each(['9782070612750', '2070612750', '0804429570', '978207061275', '97820706127580', '123; touch /tmp/test', '', 9782070612758])(
     'rejette un ISBN invalide : %s',
     async (isbn) => {
       expect(

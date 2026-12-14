@@ -83,6 +83,12 @@ requêtes navigateur utilisent `credentials: 'include'`. Swagger est disponible
 sur `/docs` lorsque `NODE_ENV` n’est pas `production` : commencer par le login,
 puis tester les routes protégées avec le cookie enregistré par le navigateur.
 
+Les routes `GET /v1/livres/isbn/:isbn` et `POST /v1/livres/isbn` acceptent
+un ISBN-13 ou un ISBN-10 valide (espaces et tirets acceptés). L’API convertit
+l’ISBN-10 en ISBN-13 avant la recherche et enregistre les nouveaux livres
+au format ISBN-13. Elle reconnaît aussi les livres déjà stockés avec leur
+ISBN-10. Le corps du POST doit contenir uniquement le champ `isbn`.
+
 Le scan `POST /v1/livres/isbn` réutilise le livre existant ou recherche ses
 informations via Python et l’enregistre. L’ajout à la bibliothèque reste une
 action séparée. Le [README du projet](../README.md) décrit les routes et le

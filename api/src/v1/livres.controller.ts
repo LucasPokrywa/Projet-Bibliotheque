@@ -67,7 +67,7 @@ export class LivresController {
     name: 'isbn',
     type: String,
     example: '9782070612758',
-    description: 'ISBN-10 ou ISBN-13 valide, espaces et tirets acceptés.',
+    description: 'ISBN-13 valide ou ISBN-10 valide converti en ISBN-13. Espaces et tirets acceptés.',
   })
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({
@@ -99,7 +99,7 @@ export class LivresController {
   @ApiOperation({
     summary: 'Rechercher un ISBN et enregistrer le livre au catalogue',
     description:
-      'Réutilise le livre présent en base, sinon recherche avec Python et enregistre ses informations. Renvoie id, title et authors.',
+      'Accepte uniquement le champ isbn. Un ISBN-10 valide est converti en ISBN-13 avant la recherche. Réutilise le livre présent en base, sinon recherche avec Python et enregistre ses informations. Renvoie id, title et authors.',
   })
   @ApiOkResponse({ type: IsbnScanResultDto })
   @ApiNotFoundResponse({ description: 'Livre introuvable' })

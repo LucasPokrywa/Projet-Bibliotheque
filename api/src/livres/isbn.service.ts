@@ -58,11 +58,21 @@ export class IsbnService {
   }
 
   private async findStored(isbn: string) {
+    let legacyIsbn: string | null = null;
+    if (isbn.startsWith('978') && isbn.length === 13) {
+      const digits = isbn.slice(3, 12);
+      const sum = Array.from(digits).reduce(
+        (total, digit, index) => total + Number(digit) * (10 - index),
+        0,
+      );
+      const checkDigit = (11 - (sum % 11)) % 11;
+      legacyIsbn = `${digits}${checkDigit === 10 ? 'X' : checkDigit}`;
+    }
     // Prisma ne représente pas regexp_replace : préserver les ISBN historiques avec espaces/tirets.
     // Le template tag lie l'ISBN comme paramètre SQL, sans concaténation.
     const books = await this.db.$queryRaw<{ id: number; titre: string; auteur: string }[]>`
       SELECT id, titre, auteur FROM livres
-      WHERE upper(regexp_replace(isbn, '[[:space:]-]', '', 'g')) = ${isbn}
+      WHERE upper(regexp_replace(isbn, '[[:space:]-]', '', 'g')) IN (${isbn}, ${legacyIsbn})
       ORDER BY id LIMIT 1
     `;
     return books[0];

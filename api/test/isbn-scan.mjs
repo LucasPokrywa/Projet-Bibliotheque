@@ -12,7 +12,8 @@ await test('Scan ISBN, enregistrement automatique et ajout explicite à la bibli
   let calls = 0;
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(DatabaseService).useValue({
-      $queryRaw: async (_strings, isbn) => books.has(isbn) ? [books.get(isbn)] : [],
+      $queryRaw: async (_strings, isbn, legacyIsbn) =>
+        [books.get(isbn) ?? books.get(legacyIsbn)].filter(Boolean),
       livres: { create: async ({ data }) => {
         if (books.has(data.isbn)) throw { code: 'P2002' };
         const book = { id: books.size + 1, ...data };
@@ -34,19 +35,31 @@ await test('Scan ISBN, enregistrement automatique et ajout explicite à la bibli
       method: 'POST', headers: { 'Content-Type': 'application/json', ...(auth ? { Cookie: 'bibliotheque_session=test' } : {}), ...(origin ? { Origin: origin } : {}) },
       body: JSON.stringify(body),
     });
-    const body = { isbn: '9791035805340' };
+    const body = { isbn: '080442957X' };
+    const lookup = (isbn) => fetch(`${base}/v1/livres/isbn/${isbn}`, {
+      headers: { Cookie: 'bibliotheque_session=test' },
+    });
     assert.equal((await call('livres/isbn', body, false)).status, 401);
     assert.equal((await call('livres/isbn', body, true, 'https://evil.example')).status, 403);
     assert.equal((await call('livres/isbn', { ...body, titre: 'Faux' })).status, 400);
+    assert.equal((await call('livres/isbn', { isbn: '0804429570' })).status, 400);
+    assert.equal((await lookup('0804429570')).status, 400);
     assert.equal(books.size, 0);
+    assert.equal(calls, 0);
     const response = await call('livres/isbn', body);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('set-cookie'), null);
     assert.deepEqual(await response.json(), { id: 1, title: 'Livre', authors: ['Auteur'] });
     assert.equal(books.size, 1);
+    assert.ok(books.has('9780804429573'));
     assert.equal(library.length, 0);
-    const repeated = await call('livres/isbn', body);
+    const repeated = await call('livres/isbn', { isbn: '9780804429573' });
     assert.equal((await repeated.json()).id, 1);
+    assert.deepEqual(await (await lookup(body.isbn)).json(), { title: 'Livre', authors: ['Auteur'] });
+    books.set('2070612759', { id: 2, titre: 'Livre historique', auteur: 'Autre auteur' });
+    const legacy = await call('livres/isbn', { isbn: '9782070612758' });
+    assert.deepEqual(await legacy.json(), { id: 2, title: 'Livre historique', authors: ['Autre auteur'] });
+    assert.equal(books.size, 2);
     assert.equal(calls, 1);
     assert.equal((await call('bibliotheque', { livre_id: 1 })).status, 201);
     assert.deepEqual(library, [[2, 1]]);

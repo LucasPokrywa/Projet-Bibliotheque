@@ -5,10 +5,15 @@ import {
   ApiServiceUnavailableResponse,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ConfirmCoverDto, CoverResultDto, CoverTextDto, CoverTextResultDto } from '../livres/cover.dto.js';
+import { CoverService, MAX_COVER_BYTES } from '../livres/cover.service.js';
 import { IsbnDto, IsbnResultDto, IsbnScanResultDto } from '../livres/isbn.dto.js';
 import { IsbnService } from '../livres/isbn.service.js';
 import {
   ApiTags,
+  ApiBody,
+  ApiConsumes,
   ApiParam,
   ApiOperation,
   ApiCookieAuth,
@@ -29,9 +34,12 @@ import {
   Param,
   ParseIntPipe,
   Post,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
-import { AuthGuard } from '../auth/auth.guard.js';
+import { AuthGuard, CurrentSession } from '../auth/auth.guard.js';
+import type { SessionIdentity } from '../auth/auth.service.js';
 import { LivresService } from '../livres/livres.service.js';
 
 @ApiTags('Livres')
@@ -45,6 +53,7 @@ export class LivresController {
   constructor(
     @Inject(LivresService) private readonly livres: LivresService,
     @Inject(IsbnService) private readonly isbn: IsbnService,
+    @Inject(CoverService) private readonly cover: CoverService,
   ) {}
 
   @ApiOperation({ summary: 'Lister les 100 premiers livres du catalogue' })
@@ -113,5 +122,40 @@ export class LivresController {
   })
   scan(@Body() dto: IsbnDto) {
     return this.isbn.scan(dto.isbn);
+  }
+
+  @Post('cover')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @UseInterceptors(FileInterceptor('image', {
+    limits: { fileSize: MAX_COVER_BYTES, files: 1, fields: 0, parts: 2 },
+  }))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({ schema: { type: 'object', required: ['image'], properties: { image: { type: 'string', format: 'binary' } } } })
+  @ApiOperation({ summary: 'Reconnaître une couverture sans enregistrer le livre' })
+  @ApiOkResponse({ type: CoverResultDto })
+  recognizeCover(@UploadedFile() image: { buffer: Buffer } | undefined, @CurrentSession() session: SessionIdentity) {
+    return this.cover.recognize(image?.buffer ?? Buffer.alloc(0), session);
+  }
+
+  @Post('cover/text')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @ApiOperation({ summary: 'Vérifier le texte lu sur une couverture', description: 'Renvoie match: null si le titre et les auteurs ne peuvent pas être confirmés.' })
+  @ApiOkResponse({ type: CoverTextResultDto })
+  async recognizeCoverText(@Body() dto: CoverTextDto, @CurrentSession() session: SessionIdentity): Promise<CoverTextResultDto> {
+    return { match: await this.cover.recognizeText(dto, session) };
+  }
+
+  @Post('cover/confirm')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({ summary: 'Confirmer un livre reconnu et l’ajouter à sa bibliothèque' })
+  @ApiOkResponse({ schema: { type: 'object', properties: { id: { type: 'integer' } } } })
+  confirmCover(@Body() dto: ConfirmCoverDto, @CurrentSession() session: SessionIdentity) {
+    return this.cover.confirm(dto, session);
   }
 }

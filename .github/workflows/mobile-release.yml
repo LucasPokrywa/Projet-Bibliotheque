@@ -1,0 +1,121 @@
+name: Mobile release
+
+on:
+  push:
+    branches: [main]
+    paths: ['mobile/**']
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Canal EAS (preview ne publie pas de release GitHub)
+        type: choice
+        options: [production, preview]
+        default: production
+
+concurrency:
+  group: mobile-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run version:check
+      - run: npm test
+      - run: npm run typecheck
+      - name: Déterminer le type de publication
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_CHANNEL: ${{ inputs.channel || 'production' }}
+        run: bash scripts/release.sh plan
+
+  ota:
+    needs: check
+    if: needs.check.outputs.mode == 'ota'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm install --global eas-cli@28.3.1
+      - name: Publier uniquement sur les runtimes compatibles
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_CHANNEL: ${{ inputs.channel || 'production' }}
+          EXPO_NO_DOTENV: '1'
+        run: bash scripts/release.sh ota
+
+  native:
+    needs: check
+    if: needs.check.outputs.mode == 'native'
+    runs-on: [self-hosted, Linux, mobile-android]
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Configurer le SDK Android du runner
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+          test -d "$sdk/build-tools" && test -d "$sdk/platforms" || {
+            echo 'Installez le SDK Android sur le runner et définissez ANDROID_HOME.' >&2
+            exit 1
+          }
+          printf 'ANDROID_HOME=%s\n' "$sdk" >> "$GITHUB_ENV"
+      - run: npm ci
+      - name: Installer EAS CLI sans droits administrateur
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/mobile-eas-cli" eas-cli@28.3.1
+          printf '%s\n' "$RUNNER_TEMP/mobile-eas-cli/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Compiler l’APK sur le runner et créer la release
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_CHANNEL: production
+          EXPO_NO_DOTENV: '1'
+        run: bash scripts/release.sh native

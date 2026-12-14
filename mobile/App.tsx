@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { File } from 'expo-file-system';
+import { nativeApplicationVersion } from 'expo-application';
+import { channel as updateChannel, isEnabled as updatesEnabled } from 'expo-updates';
 import { requireOptionalNativeModule } from 'expo';
 import type { OcrResult } from 'expo-ocr-kit';
 import { StatusBar } from 'expo-status-bar';
 import { ApiError, request, type Book, type CoverResult, type FoundBook } from './api';
+import { fetchNativeRelease, type NativeRelease } from './nativeRelease';
+import appConfig from './app.json';
 
 type Tab = 'library' | 'add';
 const coverOcr = Platform.OS === 'web' ? null : requireOptionalNativeModule<{
@@ -45,6 +49,30 @@ export default function App() {
   const captureLocked = useRef(false);
   const [permission, askPermission] = useCameraPermissions();
   const [message, setMessage] = useState('');
+  const [nativeRelease, setNativeRelease] = useState<NativeRelease | null>(null);
+
+  useEffect(() => {
+    if (__DEV__ || Platform.OS !== 'android' || !updatesEnabled || updateChannel !== 'production' || !nativeApplicationVersion) return;
+    const request = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 5000);
+    void fetchNativeRelease(nativeApplicationVersion, appConfig.expo.extra.nativeReleaseRepository, request.signal)
+      .then(release => { if (!request.signal.aborted) setNativeRelease(release); })
+      .catch(() => undefined)
+      .finally(() => clearTimeout(timeout));
+    return () => { clearTimeout(timeout); request.abort(); };
+  }, []);
+
+  function offerNativeUpdate(release: NativeRelease) {
+    Alert.alert(`Installer la version ${release.version}`,
+      'Le navigateur téléchargera l’APK. Ouvre ensuite le fichier téléchargé et suis les instructions d’Android pour installer la mise à jour.', [
+        { text: 'Annuler', style: 'cancel' },
+        { text: 'Télécharger l’APK', onPress: () => {
+          void Linking.openURL(release.downloadUrl).catch(() => {
+            Alert.alert('Téléchargement impossible', 'Réessaie quand ta connexion est disponible.');
+          });
+        } },
+      ]);
+  }
 
   const handleError = useCallback((error: unknown, action = 'Application mobile', displayMessage?: string) => {
     if (__DEV__) {
@@ -258,6 +286,12 @@ export default function App() {
 
   return <SafeAreaProvider><SafeAreaView style={styles.root}>
     <StatusBar style="dark" />
+    {nativeRelease && <View style={styles.nativeUpdate}>
+      <Text style={styles.bookTitle} accessibilityLiveRegion="polite">Version Android {nativeRelease.version} disponible</Text>
+      <Text>Cette mise à jour nécessite une installation.</Text>
+      {button('Voir comment l’installer', () => offerNativeUpdate(nativeRelease))}
+      <Pressable accessibilityRole="button" onPress={() => setNativeRelease(null)}><Text style={styles.link}>Plus tard</Text></Pressable>
+    </View>}
     {initializing ? <ActivityIndicator style={styles.center} size="large" /> : !authenticated ?
       <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Text style={styles.title}>Ma Bibliothèque</Text>
@@ -323,6 +357,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  nativeUpdate: { padding: 14, marginHorizontal: 20, marginTop: 8, gap: 5, borderRadius: 12, backgroundColor: '#e5efe8' },
   root: { flex: 1, backgroundColor: '#f7f6f2' }, center: { flex: 1 }, page: { flex: 1, justifyContent: 'center', padding: 24, gap: 14 }, header: { padding: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { fontSize: 25, fontWeight: '700', color: '#19392d', flexShrink: 1 }, subtitle: { fontSize: 16, color: '#4e6056', marginTop: 12, marginBottom: 8 },
   link: { color: '#116a50', fontWeight: '600' }, input: { backgroundColor: 'white', color: '#19392d', borderWidth: 1, borderColor: '#b8c9be', borderRadius: 10, padding: 14, fontSize: 16 },

@@ -2,6 +2,7 @@ import { CsrfGuard } from './auth/csrf.guard.js';
 import { HealthController } from './v1/health.controller.js';
 import { ProblemDetailsFilter } from './common/problem-details.filter.js';
 import { IsbnService } from './livres/isbn.service.js';
+import { CoverService } from './livres/cover.service.js';
 import { Module } from '@nestjs/common';
 import { AppController } from './v1/app.controller.js';
 import { AppService } from './app.service.js';
@@ -37,6 +38,7 @@ import { BibliothequeService } from './bibliotheque/bibliotheque.service.js';
     UsersService,
     LivresService,
     IsbnService,
+    CoverService,
     BibliothequeService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: CsrfGuard },

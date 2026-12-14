@@ -94,6 +94,48 @@ informations via Python et l’enregistre. L’ajout à la bibliothèque reste u
 action séparée. Le [README du projet](../README.md) décrit les routes et le
 déploiement complet ; le script Python n’est pas modifié par cette migration.
 
+## Reconnaissance par photo
+
+- `POST /v1/livres/cover/text` accepte `{ "text": "…", "query": "…" }` quand
+  le téléphone peut lire la couverture localement. Le serveur cherche dans
+  Google Books et renvoie `{ "match": … }` uniquement si le texte confirme un
+  titre et ses auteurs sans ambiguïté. Avec `{ "match": null }`, l’app peut
+  envoyer la photo à la route Gemini ci-dessous. Le jeton de confirmation est
+  le même dans les deux parcours et aucun ISBN n’est importé.
+- `POST /v1/livres/cover` reçoit une image JPEG ou PNG (3 Mio maximum) dans le
+  champ multipart `image`. Le serveur limite cette route à 5 requêtes par minute
+  par adresse IP et à deux analyses simultanées par instance. Le script ramène le
+  côté le plus long à 512 px au maximum et retire les métadonnées avant l’envoi à
+  Gemini. La photo n’est pas conservée par l’API du projet.
+- La réponse contient `title`, `authors`, `verified`, les fiches du catalogue
+  correspondantes (`existing`) et un jeton `confirmation` valable 15 minutes
+  pour cette session. `verified` indique que Google Books a corroboré le titre
+  et les auteurs. Si la vérification est indisponible ou incertaine, le résultat
+  Gemini est renvoyé avec `verified: false`. L’analyse ne modifie pas la base.
+  `timings` indique la durée de l’extraction Gemini (`imageToTextMs`) et de la
+  vérification Google Books (`googleBooksMs`) en millisecondes. La seconde
+  valeur est `null` si Google Books n’est pas configuré.
+- `POST /v1/livres/cover/confirm` reçoit `{ "confirmation": "…" }` pour une
+  nouvelle fiche, ou aussi `livre_id` si l’utilisateur choisit une fiche existante.
+  L’API vérifie à nouveau les doublons, crée si nécessaire un livre sans ISBN et
+  l’ajoute à la bibliothèque dans une même transaction. Une nouvelle confirmation
+  du même livre ne crée pas de deuxième entrée.
+
+Définir `GEMINI_API_KEY` dans l’environnement de l’API ou dans
+`api/python_script/.env`. `GEMINI_MODEL` est facultatif et vaut
+`gemini-3.5-flash-lite` par défaut. `GOOGLE_BOOKS_API_KEY` permet la vérification
+et reste facultatif. Depuis un environnement local hors Docker, installer
+`requirements.txt` dans l’environnement Python de l’API.
+
+```bash
+npm run test:cover
+python3 -m unittest discover -s python_script -p 'test_cover_recognition.py'
+```
+
+Pour inclure le test des confirmations concurrentes, définir
+`COVER_TEST_DATABASE_URL` vers une base PostgreSQL de test initialisée avec
+les scripts de `bdd/`, puis relancer `npm run test:cover`.
+
 ## Vérifications
 
 ```bash

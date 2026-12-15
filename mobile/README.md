@@ -54,7 +54,11 @@ npm run typecheck
 Commitez `app.json`, `package.json` et `package-lock.json`. Le workflow
 **Mobile release** tourne pour les changements dans `mobile/` sur `main` et
 peut aussi être lancé manuellement depuis **Actions**. Il attend les tests
-et le contrôle TypeScript avant de publier quoi que ce soit.
+et le contrôle TypeScript avant de publier quoi que ce soit. Un push d’un tag
+`vMAJOR.MINOR.PATCH` déclenche aussi la publication si le commit est déjà sur
+`main` et que sa version correspond exactement à `app.json`. Un tag seul ne
+change pas la version de l’application. Si la release existe déjà, le push
+du tag ne reconstruit pas l’APK.
 
 - **Version inchangée**. Le workflow publie sur EAS Update seulement si
   l’empreinte Android correspond à celle de l’APK publié. Si elle diffère,

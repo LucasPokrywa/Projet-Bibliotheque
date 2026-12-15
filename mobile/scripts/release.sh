@@ -14,6 +14,18 @@ version=$(jq -er '.expo.version' app.json)
 package=$(jq -er '.expo.android.package' app.json)
 tag="v$version"
 commit=$(git rev-parse HEAD)
+tag_push=false
+if [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
+  tag_push=true
+  if [[ "$channel" != production || "$GITHUB_REF" != "refs/tags/$tag" ]]; then
+    echo "::error::Le tag ${GITHUB_REF#refs/tags/} doit correspondre à $tag dans mobile/app.json."
+    exit 1
+  fi
+  if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
+    echo "::error::Le tag $tag doit désigner un commit déjà présent sur main."
+    exit 1
+  fi
+fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
@@ -85,7 +97,12 @@ if [[ "$current" != null && $(jq -r '.draft' <<< "$current") == false ]]; then
     exit 1
   fi
   if [[ "$mode" == plan ]]; then
-    echo 'mode=ota' >> "${GITHUB_OUTPUT:?Sortie GitHub Actions absente}"
+    if [[ "$tag_push" == true ]]; then
+      echo "La release $tag existe déjà."
+      echo 'mode=none' >> "${GITHUB_OUTPUT:?Sortie GitHub Actions absente}"
+    else
+      echo 'mode=ota' >> "${GITHUB_OUTPUT:?Sortie GitHub Actions absente}"
+    fi
     exit 0
   fi
   if [[ "$mode" == native ]]; then
@@ -119,15 +136,22 @@ if [[ "$current" != null && $(jq -r '.draft' <<< "$current") == false ]]; then
   exit 0
 fi
 
-# Nouvelle version : préserver les tags existants et ne reprendre que nos propres brouillons.
-marker="<!-- mobile-release:$commit -->"
-if [[ "$current" != null ]] && ! jq -e --arg marker "$marker" --arg commit "$commit" '
+# Un tag réservé peut être repris après une correction de CI ou de documentation.
+release_commit="$commit"
+existing_tag=()
+if git show-ref --verify --quiet "refs/tags/$tag"; then
+  release_commit=$(git rev-list -n 1 "$tag")
+  if ! git merge-base --is-ancestor "$release_commit" "$commit" ||
+    ! git diff --quiet "$release_commit" "$commit" -- mobile ':(exclude)mobile/README.md' ':(exclude)mobile/scripts/release.sh'; then
+    echo "::error::Le tag $tag désigne une autre version du mobile. Ne déplacez pas ce tag et choisissez une version libre."
+    exit 1
+  fi
+  existing_tag=(--verify-tag)
+fi
+marker="<!-- mobile-release:$release_commit -->"
+if [[ "$current" != null ]] && ! jq -e --arg marker "$marker" --arg commit "$release_commit" '
   .draft and (.body | contains($marker)) and .target_commitish == $commit' <<< "$current" >/dev/null; then
   echo "::error::Un brouillon $tag existe déjà pour une autre publication."
-  exit 1
-fi
-if git show-ref --verify --quiet "refs/tags/$tag" && [[ $(git rev-list -n 1 "$tag") != "$commit" ]]; then
-  echo "::error::Le tag $tag existe déjà sur un autre commit. Augmentez la version."
   exit 1
 fi
 if [[ "$mode" == plan ]]; then
@@ -187,7 +211,7 @@ if [[ -n "$previous_certificate" ]]; then
       exit 1
   fi
 fi
-jq -n --arg version "$version" --arg runtime "$runtime" --arg commit "$commit" \
+jq -n --arg version "$version" --arg runtime "$runtime" --arg commit "$release_commit" \
   --arg certificate "$certificate" --argjson versionCode "$version_code" \
   '{version: $version, platform: "android", runtimeVersion: $runtime, buildLocation: "local", commit: $commit,
     signingCertificateSha256: $certificate, versionCode: $versionCode}' > "$work/mobile-runtime.json"
@@ -195,7 +219,7 @@ jq -n --arg version "$version" --arg runtime "$runtime" --arg commit "$commit" \
 if [[ "$current" == null ]]; then
   notes=(--generate-notes --notes "$marker")
   if [[ -n "$latest" ]]; then notes+=(--notes-start-tag "$latest"); fi
-  gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$commit" --title "Ma Bibliothèque $tag" "${notes[@]}"
+  gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$release_commit" --title "Ma Bibliothèque $tag" "${existing_tag[@]}" "${notes[@]}"
 fi
 gh release upload "$tag" "$apk" "$work/mobile-runtime.json" --repo "$GITHUB_REPOSITORY" --clobber
 gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest

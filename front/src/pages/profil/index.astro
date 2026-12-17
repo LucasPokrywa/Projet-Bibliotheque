@@ -1,6 +1,8 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 import Navbar from '../../components/Navbar.astro';
+import { API_URL } from '../../lib/auth';
+const tables = ['livres', 'bibliotheque', 'utilisateurs'];
 ---
 
 <Layout>
@@ -17,6 +19,20 @@ import Navbar from '../../components/Navbar.astro';
       <dt>Date d’inscription</dt>
       <dd id="profil-date"></dd>
     </dl>
+    <section id="exports" hidden>
+      <h2>Paramètres</h2>
+      <h3>Export des données</h3>
+      {['', ...tables].map(table => (
+        <p data-admin={table || undefined}>
+          {table ? 'Table ' + table : 'Ma bibliothèque'} ·
+          {['json', 'csv'].map(format => (
+            <a href={API_URL + (table ? '/admin/export/' + table : '/bibliotheque/export') + '?format=' + format}>
+              {' ' + format.toUpperCase() + ' '}
+            </a>
+          ))}
+        </p>
+      ))}
+    </section>
   </main>
 </Layout>
 
@@ -31,6 +47,8 @@ import Navbar from '../../components/Navbar.astro';
     const email = document.querySelector<HTMLElement>('#profil-email');
     const date = document.querySelector<HTMLElement>('#profil-date');
     if (!status || !login || !details || !pseudo || !email || !date) return;
+    const exportsSection = document.querySelector<HTMLElement>('#exports')!;
+    exportsSection.hidden = true;
     details.hidden = true;
     login.hidden = true;
     status.textContent = 'Chargement de votre profil…';
@@ -52,6 +70,10 @@ import Navbar from '../../components/Navbar.astro';
     const inscription = new Date(user.date_inscription ?? '');
     date.textContent = Number.isNaN(inscription.getTime()) ? 'Non renseignée'
       : inscription.toLocaleDateString('fr-FR');
+    exportsSection.querySelectorAll<HTMLElement>('[data-admin]').forEach(row => {
+      row.hidden = user.permission !== 1;
+    });
+    exportsSection.hidden = false;
     details.hidden = false;
     status.textContent = '';
   }

@@ -1,3 +1,6 @@
+import { ExportController } from './v1/export.controller.js';
+import { ExportService } from './export.service.js';
+import { AdminGuard } from './auth/admin.guard.js';
 import { CsrfGuard } from './auth/csrf.guard.js';
 import { HealthController } from './v1/health.controller.js';
 import { ProblemDetailsFilter } from './common/problem-details.filter.js';
@@ -28,6 +31,7 @@ import { BibliothequeService } from './bibliotheque/bibliotheque.service.js';
     AuthController,
     UsersController,
     LivresController,
+    ExportController,
     BibliothequeController,
   ],
   providers: [
@@ -35,6 +39,8 @@ import { BibliothequeService } from './bibliotheque/bibliotheque.service.js';
     DatabaseService,
     AuthService,
     AuthGuard,
+    AdminGuard,
+    ExportService,
     UsersService,
     LivresService,
     IsbnService,

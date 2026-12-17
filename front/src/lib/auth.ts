@@ -1,6 +1,6 @@
 export const API_URL = 'https://api.bibliotheque.lucaspokrywa.site/v1';
 
-type User = { id: number; pseudo: string; email?: string; date_inscription?: string };
+type User = { permission: number; id: number; pseudo: string; email?: string; date_inscription?: string };
 let pendingSession: Promise<User | null | undefined> | undefined;
 
 // Le cookie est HttpOnly : seule une réponse de l'API confirme la session.

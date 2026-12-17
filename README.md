@@ -311,3 +311,20 @@ emporte aussi les sauvegardes locales.
 ## Licence
 
 Le dépôt contient la licence [GNU AGPL v3](LICENCE).
+
+## Export des données
+
+Dans le profil web ou l’onglet **Paramètres** de l’application mobile, ouvrez **Export des données** et choisissez JSON ou CSV. Sur mobile, sélectionnez ensuite un dossier de destination.
+
+Chaque requête GET utilise le cookie de session et renvoie un fichier UTF-8 daté, par exemple `livres_2026-12-17.csv`. Le paramètre obligatoire `format` accepte `json` ou `csv`.
+
+| Route | Accès et contenu |
+| --- | --- |
+| `/v1/bibliotheque/export?format=json` | Bibliothèque du compte connecté avec titre, auteur, ISBN et date de publication sur chaque ligne |
+| `/v1/admin/export/livres?format=csv` | Catalogue complet |
+| `/v1/admin/export/bibliotheque?format=json` | Toutes les associations utilisateur/livre et leur état de lecture |
+| `/v1/admin/export/utilisateurs?format=csv` | Identifiant, pseudo, email, permission et date d’inscription |
+
+Les routes administratives vérifient en base à chaque requête que `utilisateurs.permission` vaut 1. La valeur 0 correspond au compte standard. Rechargez le profil ou rouvrez les paramètres après un changement de droits. Une session absente ou expirée renvoie 401, des droits insuffisants 403 et une table ou un format invalide 400.
+
+Le JSON contient un tableau et conserve les types, les valeurs nulles et les identifiants. Les dates sont au format ISO 8601. Le CSV utilise la virgule, une ligne d’en-tête et une apostrophe devant les textes susceptibles de déclencher une formule. Dans un tableur, importez la colonne ISBN comme texte pour conserver les zéros initiaux. Les mots de passe, sessions et couvertures sont exclus. Conservez les fichiers contenant des données personnelles dans un emplacement protégé.

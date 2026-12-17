@@ -2,17 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { File } from 'expo-file-system';
+import { Directory, File } from 'expo-file-system';
 import { nativeApplicationVersion } from 'expo-application';
 import { channel as updateChannel, isEnabled as updatesEnabled } from 'expo-updates';
 import { requireOptionalNativeModule } from 'expo';
 import type { OcrResult } from 'expo-ocr-kit';
 import { StatusBar } from 'expo-status-bar';
-import { ApiError, request, type Book, type CoverResult, type FoundBook } from './api';
+import { API, ApiError, request, type Book, type CoverResult, type FoundBook } from './api';
 import { fetchNativeRelease, type NativeRelease } from './nativeRelease';
 import appConfig from './app.json';
 
-type Tab = 'library' | 'add';
+type Tab = 'settings' | 'library' | 'add';
 const coverOcr = Platform.OS === 'web' ? null : requireOptionalNativeModule<{
   recognizeText(uri: string): Promise<OcrResult>;
 }>('ExpoOcrKit');
@@ -35,6 +35,7 @@ export default function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [tab, setTab] = useState<Tab>('library');
+  const [admin, setAdmin] = useState(false);
   const [books, setBooks] = useState<Book[]>([]);
   const [search, setSearch] = useState('');
   const [updatingBook, setUpdatingBook] = useState<number | null>(null);
@@ -80,7 +81,7 @@ export default function App() {
       console.error(`[${action}]${status}`, error);
     }
     if (error instanceof ApiError && error.status === 401) {
-      setAuthenticated(false); setFound(null); setScanning(false); setPhotographing(false); setCover(null);
+      setAuthenticated(false); setAdmin(false); setTab('library'); setFound(null); setScanning(false); setPhotographing(false); setCover(null);
     }
     setMessage(displayMessage ?? (error instanceof Error ? error.message : 'Connexion impossible. Vérifiez votre réseau.'));
   }, []);
@@ -96,6 +97,32 @@ export default function App() {
       .finally(() => setInitializing(false));
   }, [refresh, handleError]);
 
+  async function settings() {
+    setTab('settings'); setMessage(''); setAdmin(false); setLoading(true);
+    try { setAdmin((await request<{ permission: number }>('/users/me')).permission === 1); }
+    catch (error) { handleError(error); }
+    finally { setLoading(false); }
+  }
+
+  async function download(table: string, format: string) {
+    setLoading(true); setMessage('');
+    try {
+      const path = table ? '/admin/export/' + table : '/bibliotheque/export';
+      const response = await fetch(API + '/v1' + path + '?format=' + format, { credentials: 'include' });
+      if (!response.ok) {
+        if (response.status === 403) setAdmin(false);
+        throw new ApiError(response.status, 'Export impossible (HTTP ' + response.status + ').');
+      }
+      const directory = await Directory.pickDirectoryAsync();
+      const name = (table || 'ma_bibliotheque') + '_' + new Date().toISOString().slice(0, 10) + '.' + format;
+      const data = await response.text();
+      const file = directory.createFile(name, format === 'csv' ? 'text/csv' : 'application/json');
+      file.write(data);
+      setMessage('Fichier enregistré : ' + file.name);
+    } catch (error) { handleError(error, 'Export'); }
+    finally { setLoading(false); }
+  }
+
   async function login() {
     if (loading) return;
     setLoading(true); setMessage('');
@@ -110,7 +137,7 @@ export default function App() {
     setLoading(true);
     try { await request('/auth/logout', 'POST'); }
     catch (error) { handleError(error, 'Déconnexion'); }
-    finally { setAuthenticated(false); setBooks([]); setFound(null); setScanning(false); setPhotographing(false); setCover(null); setLoading(false); setMessage(''); }
+    finally { setAuthenticated(false); setAdmin(false); setTab('library'); setBooks([]); setFound(null); setScanning(false); setPhotographing(false); setCover(null); setLoading(false); setMessage(''); }
   }
 
   async function lookup(raw: string) {
@@ -305,9 +332,19 @@ export default function App() {
         <View style={styles.tabs}>
           <Pressable accessibilityRole="tab" disabled={loading} accessibilityState={{ selected: tab === 'library' }} onPress={() => { setTab('library'); setMessage(''); setPhotographing(false); void refresh(); }} style={[styles.tab, tab === 'library' && styles.selected]}><Text>Mes livres</Text></Pressable>
           <Pressable accessibilityRole="tab" disabled={loading} accessibilityState={{ selected: tab === 'add' }} onPress={() => { setTab('add'); setMessage(''); }} style={[styles.tab, tab === 'add' && styles.selected]}><Text>Ajouter un livre</Text></Pressable>
+          <Pressable accessibilityRole="tab" disabled={loading} accessibilityState={{ selected: tab === 'settings' }} onPress={() => void settings()} style={[styles.tab, tab === 'settings' && styles.selected]}><Text>Paramètres</Text></Pressable>
         </View>
         {!!message && <Text style={styles.notice} accessibilityRole="alert">{message}</Text>}
-        {tab === 'library' ? <View style={styles.content}>
+        {tab === 'settings' ? <ScrollView style={styles.content}>
+          <Text style={styles.title}>Export des données</Text>
+          {['', ...(admin ? ['livres', 'bibliotheque', 'utilisateurs'] : [])].map(table => (
+            <View key={table}>
+              <Text style={styles.bookTitle}>{table ? 'Table ' + table : 'Ma bibliothèque'}</Text>
+              {button('JSON', () => void download(table, 'json'), loading)}
+              {button('CSV', () => void download(table, 'csv'), loading)}
+            </View>
+          ))}
+        </ScrollView> : tab === 'library' ? <View style={styles.content}>
           <>
             <Text style={styles.bookTitle}>Rechercher dans mes livres</Text>
             <Text style={styles.subtitle}>Par titre, auteur ou ISBN</Text>

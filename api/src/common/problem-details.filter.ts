@@ -3,6 +3,7 @@ import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { STATUS_CODES } from 'node:http';
 import type { ProblemDetailsDto } from './problem-details.dto.js';
+import { ExportLimitException } from '../export.service.js';
 
 @Catch()
 export class ProblemDetailsFilter implements ExceptionFilter {
@@ -13,6 +14,7 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     const request = http.getRequest<Request>();
     const response = http.getResponse<Response>();
     if (response.headersSent) return;
+    if (exception instanceof ExportLimitException) response.setHeader('Retry-After', exception.retryAfter);
 
     // Express/body-parser peut lever une erreur HTTP hors de la hiérarchie Nest.
     const external = exception as {

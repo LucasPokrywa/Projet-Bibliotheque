@@ -111,6 +111,11 @@ export default function App() {
       const response = await fetch(API + '/v1' + path + '?format=' + format, { credentials: 'include' });
       if (!response.ok) {
         if (response.status === 403) setAdmin(false);
+        if (response.status === 429) {
+          const seconds = Number(response.headers.get('Retry-After'));
+          const wait = Number.isFinite(seconds) && seconds > 0 ? ` Réessaie dans ${Math.ceil(seconds / 60)} min.` : '';
+          throw new ApiError(429, 'Tu as atteint la limite d’un export par heure.' + wait);
+        }
         throw new ApiError(response.status, 'Export impossible (HTTP ' + response.status + ').');
       }
       const directory = await Directory.pickDirectoryAsync();

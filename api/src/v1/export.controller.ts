@@ -13,7 +13,9 @@ import { ExportService } from '../export.service.js';
 } })
 @ApiUnauthorizedResponse({ description: 'Session requise' })
 @ApiBadRequestResponse({ description: 'Table ou format invalide' })
-@ApiTooManyRequestsResponse({ description: 'Trop de requêtes' })
+@ApiTooManyRequestsResponse({ description: 'Un seul export par heure et par compte', headers: {
+  'Retry-After': { description: 'Temps d’attente en secondes', schema: { type: 'integer' } },
+} })
 @Controller('v1')
 @UseGuards(AuthGuard)
 export class ExportController {
@@ -34,7 +36,7 @@ export class ExportController {
   @ApiOperation({ summary: 'Exporter une table complète' })
   @ApiParam({ name: 'table', enum: ['livres', 'bibliotheque', 'utilisateurs'] })
   @ApiForbiddenResponse({ description: 'Droits administrateur requis' })
-  table(@Param('table') table: string, @Query('format') format: string) {
-    return this.service.table(table, format);
+  table(@CurrentSession() session: SessionIdentity, @Param('table') table: string, @Query('format') format: string) {
+    return this.service.table(session.userId, table, format);
   }
 }

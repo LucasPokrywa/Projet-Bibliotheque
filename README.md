@@ -318,6 +318,8 @@ Dans le profil web ou l’onglet **Paramètres** de l’application mobile, ouvr
 
 Chaque requête GET utilise le cookie de session et renvoie un fichier UTF-8 daté, par exemple `livres_2026-12-17.csv`. Le paramètre obligatoire `format` accepte `json` ou `csv`.
 
+Chaque compte peut générer un export par période de 60 minutes, tous formats et toutes routes confondus. Une requête au-delà de cette limite reçoit le statut 429 avec le temps d’attente en secondes dans l’en-tête `Retry-After`.
+
 | Route | Accès et contenu |
 | --- | --- |
 | `/v1/bibliotheque/export?format=json` | Bibliothèque du compte connecté avec titre, auteur, ISBN et date de publication sur chaque ligne |

@@ -30,8 +30,24 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
 fingerprint() {
-  eas fingerprint:generate --platform "$1" --environment "$channel" --non-interactive --json |
-    jq -er '.hash | select(test("^[0-9a-f]{40,64}$"))'
+  local platform="$1"
+  local output="$work/fingerprint-$platform.json"
+  local hash
+
+  if ! eas fingerprint:generate --platform "$platform" --environment "$channel" \
+      --non-interactive --json > "$output"; then
+    echo "::error::Échec du calcul du fingerprint $platform" >&2
+    return 1
+  fi
+
+  # Ignorer les éventuels messages avant l’objet JSON.
+  if ! hash=$(sed -n '/^[[:space:]]*{/,$p' "$output" |
+    jq -esr 'if length == 1 then .[0].hash else null end
+      | strings | select(test("^[0-9a-f]{40,64}$"))'); then
+    echo "::error::Fingerprint $platform invalide ou sortie EAS illisible" >&2
+    return 1
+  fi
+  printf '%s\n' "$hash"
 }
 
 publish_ota() {
@@ -223,3 +239,4 @@ if [[ "$current" == null ]]; then
 fi
 gh release upload "$tag" "$apk" "$work/mobile-runtime.json" --repo "$GITHUB_REPOSITORY" --clobber
 gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+

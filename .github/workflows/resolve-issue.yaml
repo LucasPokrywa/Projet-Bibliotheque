@@ -71,11 +71,13 @@ jobs:
       pull-requests: write
 
     steps:
-      - uses: actions/checkout@v5
+      - name: Checkout repository
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
 
-      - uses: actions/download-artifact@v4
+      - name: Download patch
+        uses: actions/download-artifact@v4
         with:
           name: codex-patch
           path: /tmp/codex
@@ -94,6 +96,7 @@ jobs:
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@v7
         with:
+          base: main
           branch: codex/issue-${{ github.event.issue.number }}
           title: "Resolve issue #${{ github.event.issue.number }}"
           commit-message: "fix: resolve issue #${{ github.event.issue.number }}"

@@ -57,3 +57,4 @@ docker-compose.override.yml
 
 ops/caddy/custom/*
 !ops/caddy/custom/README.md
+mobile/.expo/

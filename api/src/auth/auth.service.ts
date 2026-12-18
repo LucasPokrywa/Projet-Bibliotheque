@@ -4,7 +4,8 @@ import { SignJWT, jwtVerify } from 'jose';
 import { DatabaseService } from '../database.service.js';
 import { UsersService } from '../users/users.service.js';
 import { hashPassword, verifyPassword } from './password.js';
-import type { LoginDto, RegisterDto } from './auth.dto.js';
+import type { LoginDto } from './dto/login.dto.js';
+import type { RegisterDto } from './dto/register.dto.js';
 
 export interface SessionIdentity {
   userId: number;

@@ -8,7 +8,7 @@ import {
   ApiNotFoundResponse,
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
-import { UserResponseDto } from '../responses.dto.js';
+import { UserResponseDto } from '../users/dto/user-response.dto.js';
 import { Controller, Get, Inject, UseGuards } from '@nestjs/common';
 import { AuthGuard, CurrentSession } from '../auth/auth.guard.js';
 import type { SessionIdentity } from '../auth/auth.service.js';

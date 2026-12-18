@@ -1,7 +1,7 @@
 import type { DatabaseService } from '../database.service.js';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { IsbnDto } from './isbn.dto.js';
+import { IsbnDto } from './dto/isbn.dto.js';
 import { IsbnService } from './isbn.service.js';
 
 const { execute } = vi.hoisted(() => ({ execute: vi.fn() }));

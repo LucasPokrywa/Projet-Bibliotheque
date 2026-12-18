@@ -15,13 +15,11 @@ import { fileURLToPath } from 'node:url';
 import type { SessionIdentity } from '../auth/auth.service.js';
 import { DatabaseService } from '../database.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import type {
-  ConfirmCoverDto,
-  CoverMatchDto,
-  CoverResultDto,
-  CoverTextDto,
-  CoverTimingsDto,
-} from './cover.dto.js';
+import type { ConfirmCoverDto } from './dto/confirm-cover.dto.js';
+import type { CoverMatchDto } from './dto/cover-match.dto.js';
+import type { CoverResultDto } from './dto/cover-result.dto.js';
+import type { CoverTextDto } from './dto/cover-text.dto.js';
+import type { CoverTimingsDto } from './dto/cover-timings.dto.js';
 
 export const MAX_COVER_BYTES = 3 * 1024 * 1024;
 const script = fileURLToPath(

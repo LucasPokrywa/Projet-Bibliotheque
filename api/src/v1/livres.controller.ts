@@ -6,9 +6,14 @@ import {
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ConfirmCoverDto, CoverResultDto, CoverTextDto, CoverTextResultDto } from '../livres/cover.dto.js';
+import { ConfirmCoverDto } from '../livres/dto/confirm-cover.dto.js';
+import { CoverResultDto } from '../livres/dto/cover-result.dto.js';
+import { CoverTextDto } from '../livres/dto/cover-text.dto.js';
+import { CoverTextResultDto } from '../livres/dto/cover-text-result.dto.js';
 import { CoverService, MAX_COVER_BYTES } from '../livres/cover.service.js';
-import { IsbnDto, IsbnResultDto, IsbnScanResultDto } from '../livres/isbn.dto.js';
+import { IsbnDto } from '../livres/dto/isbn.dto.js';
+import { IsbnResultDto } from '../livres/dto/isbn-result.dto.js';
+import { IsbnScanResultDto } from '../livres/dto/isbn-scan-result.dto.js';
 import { IsbnService } from '../livres/isbn.service.js';
 import {
   ApiTags,
@@ -23,7 +28,7 @@ import {
   ApiNotFoundResponse,
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
-import { LivreResponseDto } from '../responses.dto.js';
+import { LivreResponseDto } from '../livres/dto/livre-response.dto.js';
 import {
   Body,
   Controller,

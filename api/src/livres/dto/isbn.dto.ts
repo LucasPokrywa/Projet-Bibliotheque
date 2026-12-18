@@ -26,16 +26,3 @@ export class IsbnDto {
   @IsISBN('13', { message: 'isbn doit être un ISBN-13 ou un ISBN-10 valide' })
   isbn: string;
 }
-
-export class IsbnResultDto {
-  @ApiProperty({ type: String, nullable: true, example: 'Le Petit Prince' })
-  title: string | null;
-
-  @ApiProperty({ type: [String], example: ['Antoine de Saint-Exupéry'] })
-  authors: string[];
-}
-
-export class IsbnScanResultDto extends IsbnResultDto {
-  @ApiProperty({ type: Number, example: 1, description: 'Identifiant du livre enregistré, à transmettre comme livre_id pour l’ajout à la bibliothèque.' })
-  id: number;
-}

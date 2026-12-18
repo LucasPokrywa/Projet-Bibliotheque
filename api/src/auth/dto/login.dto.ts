@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsString, Length, Matches, MaxLength } from 'class-validator';
+import { IsEmail, IsString, Length, MaxLength } from 'class-validator';
 
 export class LoginDto {
   @Transform(({ value }: { value: unknown }) =>
@@ -27,12 +27,4 @@ export class LoginDto {
     example: 'une-phrase-secrete-longue',
   })
   mot_de_passe: string;
-}
-
-export class RegisterDto extends LoginDto {
-  @IsString()
-  @Length(1, 100)
-  @Matches(/\S/)
-  @ApiProperty({ type: String, example: 'Lucas', minLength: 1, maxLength: 100 })
-  pseudo: string;
 }

@@ -333,7 +333,9 @@ Le JSON contient un tableau et conserve les types, les valeurs nulles et les ide
 
 ### Recherche dans la bibliothèque
 
-Pour une base existante, appliquer `bdd/migrations/04-search.sql` après les migrations précédentes avec un rôle autorisé à installer les extensions. L’image PostgreSQL le fait automatiquement sur un volume neuf.
+En production, configurez Restic et `.env.backup` avant de lancer `./start.sh --production`. Le script attend PostgreSQL, lance `./scripts/migrate.sh` (sauvegarde puis relecture des migrations, dont `05-editions.sql`) et poursuit le démarrage uniquement en cas de succès. Conservez le volume existant. Hors production, lancez `./scripts/migrate.sh` avec la base démarrée et les sauvegardes configurées.
+
+La migration `04-search.sql` requiert un rôle autorisé à installer les extensions. L’image PostgreSQL le fait automatiquement sur un volume neuf.
 
 Avec une session valide, `GET /v1/bibliotheque/search?q=ventre` renvoie jusqu’à 20 livres par pertinence. Le paramètre `q` est obligatoire (255 caractères maximum). Une valeur vide renvoie `[]`. Effacer la saisie rétablit la liste complète dans les clients.
 
@@ -345,5 +347,5 @@ Depuis `api/`, lancer `npm run test:e2e` avec Docker pour vérifier la route sur
 
 Sur la page Livres ou dans l’onglet d’ajout mobile, saisissez un titre et éventuellement un auteur. Choisissez une édition, vérifiez les champs puis confirmez. La migration 05 conserve l’éditeur et les dates partielles sans inventer de mois ni de jour. Les dates complètes restent dans date_publication.
 
-- `GET /v1/livres/search/external?title=Germinal&author=Zola&page=1` renvoie `items` (10 au maximum) et `more`. Le serveur déduplique les lots de 40 et reclasse les éditions non affichées. Il les garde cinq minutes en mémoire. Configurez `GOOGLE_BOOKS_API_KEY` uniquement côté API.
+- `GET /v1/livres/search/external?title=Germinal&author=Zola&page=1` renvoie `items` (10 au maximum) et `more`. Le serveur déduplique les lots de 40 et reclasse les éditions non affichées. Il garde au maximum 400 éditions par recherche pendant cinq minutes et examine au plus 12 lots, doublons compris. À la dernière page disponible, `more` vaut `false`. Configurez `GOOGLE_BOOKS_API_KEY` uniquement côté API.
 - `POST /v1/livres/search/external/confirm` accepte `title`, `author` et, facultativement, `isbn`, `publisher`, `reuse` et `publishedDate` (AAAA, AAAA-MM ou AAAA-MM-JJ). Les deux routes nécessitent une session. Un ISBN équivalent réutilise la fiche existante sans la modifier. Sans ISBN, une fiche de même titre, auteur, éditeur et date nécessite un accord explicite (`reuse: true`). En cas de correspondances multiples, précisez les métadonnées (409).

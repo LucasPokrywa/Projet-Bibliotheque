@@ -14,12 +14,14 @@ const script = fileURLToPath(new URL('../../python_script/title_search.py', impo
 type RankedBook = EditionDto & { rank: number };
 type Block = { items: RankedBook[]; more: boolean; alternative?: boolean };
 
+const maxResults = 400;
+const maxBlocks = 12;
+
 class SearchCache {
   expires = Date.now() + 300000;
   items: RankedBook[] = [];
   seen = new Set<string>();
   offset = 0;
-  frozen = 0;
   alternative = false;
   more = true;
   pending?: Promise<void>;
@@ -46,13 +48,11 @@ export class ExternalService {
       entry = new SearchCache();
       this.cache.set(key, entry);
     }
-    // Une page d’avance pour classer ensemble la fin et le début de deux blocs.
-    for (let i = 0; i < 2 && entry.more && entry.items.length <= start + 10; i++) {
+    while (entry.more && entry.items.length <= start + 10) {
       entry.pending ??= this.extend(entry, terms);
       await entry.pending;
     }
     const end = start + 10;
-    entry.frozen = Math.max(entry.frozen, Math.min(end, entry.items.length));
     const items = entry.items.slice(start, end).map(({ rank, ...book }) => book);
     return { items, more: entry.more || entry.items.length > end };
   }
@@ -60,7 +60,10 @@ export class ExternalService {
   private async extend(entry: SearchCache, terms: string[]) {
     try {
       const block = await this.fetchBooks(JSON.stringify([...terms, entry.offset, entry.alternative]));
-      const tail = entry.items.slice(entry.frozen);
+      // Seules les pages complètes ayant déjà un résultat suivant sont stables.
+      // Reproduire le même classement quel que soit l’ordre des pages demandées.
+      const frozen = Math.max(0, Math.floor((entry.items.length - 1) / 10) * 10);
+      const tail = entry.items.slice(frozen);
       for (const book of block.items) {
         const isbn = book.isbn13 || book.isbn10;
         const id = isbn ? String(normalizeIsbn({ value: isbn })) : JSON.stringify([
@@ -70,9 +73,9 @@ export class ExternalService {
         entry.seen.add(id);
         tail.push(book);
       }
-      entry.items = entry.items.slice(0, entry.frozen).concat(tail.sort((a, b) => a.rank - b.rank));
+      entry.items = entry.items.slice(0, frozen).concat(tail.sort((a, b) => a.rank - b.rank)).slice(0, maxResults);
       entry.offset += 40;
-      entry.more = block.more;
+      entry.more = block.more && entry.offset < maxBlocks * 40 && entry.items.length < maxResults;
       entry.alternative = block.alternative === true;
     } finally {
       entry.pending = undefined;
@@ -89,7 +92,7 @@ export class ExternalService {
       });
       const result = JSON.parse(stdout) as Block & { error?: number };
       if (result.error === 429) throw new HttpException('Quota Google Books atteint. Réessayez plus tard.', 429);
-      if (!Array.isArray(result.items)) throw new Error();
+      if (!Array.isArray(result.items) || result.items.length > 40) throw new Error();
       return result;
     } catch (error) {
       if (error instanceof HttpException) throw error;

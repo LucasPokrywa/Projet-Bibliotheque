@@ -13,8 +13,10 @@ if ! docker compose version >/dev/null 2>&1; then
     exit 1
 fi
 
+production=false
 compose=(docker compose)
 if [[ "${1:-}" == --production ]]; then
+    production=true
     compose+=(-f docker-compose.yml -f compose.prod.yml)
     shift
 fi
@@ -29,6 +31,11 @@ fi
 if [[ ! -f front/package.json ]]; then
     echo "Erreur : front/package.json est absent." >&2
     exit 1
+fi
+
+if [[ "$production" == true ]]; then
+    "${compose[@]}" up --build --detach --wait bdd
+    ./scripts/migrate.sh
 fi
 
 exec "${compose[@]}" up --build --detach --wait "$@"

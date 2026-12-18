@@ -126,3 +126,56 @@ it('exige un accord et une correspondance unique sans ISBN', async () => {
   await expect(service.confirm(1, { ...dto, reuse: true })).rejects.toMatchObject({ status: 409 });
   expect(tx.livres.create).not.toHaveBeenCalled();
 });
+
+it('reconstruit la page 9 à froid et après expiration comme en navigation continue', async () => {
+  vi.useFakeTimers();
+  try {
+    const { service } = fixture();
+    execute.mockImplementation((_file: string, [, query]: string[]) => {
+      const offset = Number(JSON.parse(query)[2]);
+      const items = Array.from({ length: 40 }, (_, i) => ({
+        title: String(offset && !i ? 0 : offset + i), rank: -offset + i,
+      }));
+      return { stdout: JSON.stringify({ items, more: true }) };
+    });
+    const page = (page: number) => service.search({ title: 'Roman', page });
+    const direct = await page(9);
+    expect(direct.items).toHaveLength(10);
+    expect(execute).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(300001);
+    expect(await page(9)).toEqual(direct);
+    expect(execute).toHaveBeenCalledTimes(6);
+    vi.advanceTimersByTime(300001);
+    const titles: string[] = [];
+    for (let n = 1; n <= 9; n++) {
+      const result = await page(n);
+      titles.push(...result.items.map(item => item.title));
+      if (n === 9) expect(result).toEqual(direct);
+    }
+    expect(new Set(titles).size).toBe(90);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('borne les appels même si Google répète le même bloc', async () => {
+  const { service } = fixture();
+  execute.mockResolvedValue({ stdout: '{"items":[{"title":"Roman","rank":0}],"more":true}' });
+  expect(await service.search({ title: 'Roman', page: 9 })).toEqual({ items: [], more: false });
+  expect(execute).toHaveBeenCalledTimes(12);
+});
+
+it('arrête la pagination à 400 éditions sans perdre les premières pages', async () => {
+  const { service } = fixture();
+  for (let offset = 0; offset < 400; offset += 40) {
+    const items = Array.from({ length: 40 }, (_, i) => ({ title: String(offset + i), rank: i }));
+    execute.mockResolvedValueOnce({ stdout: JSON.stringify({ items, more: true }) });
+  }
+  const page = (page: number) => service.search({ title: 'Roman', page });
+  const first = await page(1);
+  const last = await page(40);
+  expect(last.items).toHaveLength(10);
+  expect(last.more).toBe(false);
+  expect(await page(1)).toEqual(first);
+  expect(execute).toHaveBeenCalledTimes(10);
+});

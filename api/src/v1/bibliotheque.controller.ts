@@ -11,10 +11,8 @@ import {
   ApiConflictResponse,
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
-import {
-  BibliothequeResponseDto,
-  BibliothequeLivreResponseDto,
-} from '../responses.dto.js';
+import { BibliothequeResponseDto } from '../bibliotheque/dto/bibliotheque-response.dto.js';
+import { BibliothequeLivreResponseDto } from '../bibliotheque/dto/bibliotheque-livre-response.dto.js';
 import {
   Body,
   Controller,
@@ -30,7 +28,8 @@ import {
 } from '@nestjs/common';
 import { AuthGuard, CurrentSession } from '../auth/auth.guard.js';
 import type { SessionIdentity } from '../auth/auth.service.js';
-import { AddLivreDto, LectureDto } from '../bibliotheque/bibliotheque.dto.js';
+import { AddLivreDto } from '../bibliotheque/dto/add-livre.dto.js';
+import { LectureDto } from '../bibliotheque/dto/lecture.dto.js';
 import { BibliothequeService } from '../bibliotheque/bibliotheque.service.js';
 
 @ApiTags('Bibliothèque')

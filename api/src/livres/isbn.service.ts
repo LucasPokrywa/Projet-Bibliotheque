@@ -13,7 +13,8 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
-import type { IsbnResultDto, IsbnScanResultDto } from './isbn.dto.js';
+import type { IsbnResultDto } from './dto/isbn-result.dto.js';
+import type { IsbnScanResultDto } from './dto/isbn-scan-result.dto.js';
 
 const execute = promisify(execFile);
 // Fonctionne depuis src/ en développement et dist/ dans l'image Docker.

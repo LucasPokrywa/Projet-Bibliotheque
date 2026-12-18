@@ -2,7 +2,7 @@ import { Catch, HttpException, Logger } from '@nestjs/common';
 import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { STATUS_CODES } from 'node:http';
-import type { ProblemDetailsDto } from './problem-details.dto.js';
+import type { ProblemDetailsDto } from './dto/problem-details.dto.js';
 import { ExportLimitException } from '../export.service.js';
 
 @Catch()

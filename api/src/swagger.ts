@@ -1,4 +1,4 @@
-import { ProblemDetailsDto } from './common/problem-details.dto.js';
+import { ProblemDetailsDto } from './common/dto/problem-details.dto.js';
 import type { INestApplication } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule, getSchemaPath } from '@nestjs/swagger';
 

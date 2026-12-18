@@ -15,7 +15,8 @@ import {
   ApiConflictResponse,
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
-import { UserResponseDto, SessionResponseDto } from '../responses.dto.js';
+import { UserResponseDto } from '../users/dto/user-response.dto.js';
+import { SessionResponseDto } from '../auth/dto/session-response.dto.js';
 import {
   Body,
   Controller,
@@ -31,7 +32,8 @@ import { Throttle } from '@nestjs/throttler';
 import { AuthService } from '../auth/auth.service.js';
 import type { SessionIdentity } from '../auth/auth.service.js';
 import { AuthGuard, CurrentSession } from '../auth/auth.guard.js';
-import { LoginDto, RegisterDto } from '../auth/auth.dto.js';
+import { LoginDto } from '../auth/dto/login.dto.js';
+import { RegisterDto } from '../auth/dto/register.dto.js';
 
 @ApiTags('Authentification')
 @ApiBadRequestResponse({ description: 'Données ou paramètres invalides' })

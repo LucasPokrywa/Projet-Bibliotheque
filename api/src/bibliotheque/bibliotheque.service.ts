@@ -1,3 +1,4 @@
+import { searchQuery } from './search.js';
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database.service.js';
 
@@ -13,6 +14,13 @@ export class BibliothequeService {
       select: { ...fields, livre: { select: { titre: true, auteur: true, isbn: true, date_publication: true } } },
     });
     return entries.map(({ livre, ...entry }) => ({ ...entry, ...livre }));
+  }
+
+  async search(userId: number, query: string) {
+    if (!query.trim()) return [];
+    return this.db.$queryRaw<Awaited<ReturnType<BibliothequeService['list']>>>(
+      searchQuery(userId, query),
+    );
   }
 
   async add(userId: number, livreId: number) {

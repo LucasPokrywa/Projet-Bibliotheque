@@ -50,6 +50,7 @@ def main():
       - ./bdd/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - ./bdd/migrations/02-auth.sql:/docker-entrypoint-initdb.d/02-auth.sql:ro
       - ./bdd/migrations/03-admin.sql:/docker-entrypoint-initdb.d/03-admin.sql:ro
+      - ./bdd/migrations/04-search.sql:/docker-entrypoint-initdb.d/04-search.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "test $$(cat /proc/1/comm) = postgres && pg_isready -U backup_test -d bibliotheque"]
       interval: 1s

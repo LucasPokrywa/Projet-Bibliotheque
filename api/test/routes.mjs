@@ -1,3 +1,4 @@
+import { searchQuery } from '../dist/bibliotheque/search.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NestFactory } from '@nestjs/core';
@@ -117,6 +118,38 @@ test('API v1 avec PostgreSQL éphémère', async t => {
   const confirmed = (await post(cover + '/confirm', b, { confirmation })).data;
   assert.ok(confirmed.id);
   assert.equal((await get(lib, b)).data.length, 1);
+  const search = async (q, cookie = a, status = 200) =>
+    (await get('/bibliotheque/search?' + new URLSearchParams({ q }), cookie, status)).data;
+  await search('ventre', null, 401);
+  await search('x'.repeat(256), a, 400);
+  await search('\0', a, 400);
+  await get('/bibliotheque/search', a, 400);
+  const title = 'Le Ventre de Paris';
+  async function shelve(titre) {
+    const livre = await db.livres.create({ data: { titre, auteur: 'Émile Zola' } });
+    await db.bibliotheque.create({ data: { utilisateur_id: id, livre_id: livre.id } });
+  }
+  await shelve(title);
+  for (const q of [title, title.toLowerCase(), title.toUpperCase(), 'ventre', 'ventr',
+    'Le Vantre de Pariz', 'Ventre de Pari', '  Lé   VÊNTRE de  Paris ', 'ventree']) {
+    assert.deepEqual((await search(q)).map(row => row.titre), [title], q);
+  }
+  for (const q of ['', '   ', 'Germinal', '%', '_', "' OR 1=1 --", 'x'.repeat(255)]) {
+    assert.deepEqual(await search(q), [], q);
+  }
+  assert.deepEqual(await search('ventre', b), []);
+  for (const titre of ['Vantre', 'Ventre plat', 'Ventre', 'Ventrerait', 'Été 100%']) await shelve(titre);
+  assert.deepEqual((await search('ete')).map(row => row.titre), ['Été 100%']);
+  assert.deepEqual((await search('%')).map(row => row.titre), ['Été 100%']);
+  assert.deepEqual((await search('ventre')).map(row => row.titre),
+    ['Ventre', 'Ventrerait', 'Ventre plat', title, 'Vantre']);
+  for (let n = 0; n < 23; n++) await shelve('Collection ' + n);
+  const ids = (await search('collection')).map(row => row.livre_id);
+  assert.equal(ids.length, 20);
+  assert.equal(new Set(ids).size, 20);
+  assert.deepEqual((await search('collection')).map(row => row.livre_id), ids);
+  const plan = await db.$queryRaw`EXPLAIN (ANALYZE, BUFFERS) ${searchQuery(id, 'collectoin')}`;
+  t.diagnostic(plan.map(row => row['QUERY PLAN']).join('\n'));
   await post('/auth/logout', a, undefined, 204);
   await get('/users/me', a, 401);
   await post('/auth/logout-all', b, undefined, 204);

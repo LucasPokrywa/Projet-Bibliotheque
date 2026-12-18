@@ -1,6 +1,8 @@
+import { styles } from './styles';
+import { TitleSearch } from './TitleSearch';
 import { filterLibrary } from './librarySearch';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, FlatList, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Directory, File } from 'expo-file-system';
@@ -412,110 +414,4 @@ export default function App() {
         </View>}
       </>}
   </SafeAreaView></SafeAreaProvider>;
-}
-
-const styles = StyleSheet.create({
-  nativeUpdate: { padding: 14, marginHorizontal: 20, marginTop: 8, gap: 5, borderRadius: 12, backgroundColor: '#e5efe8' },
-  root: { flex: 1, backgroundColor: '#f7f6f2' }, center: { flex: 1 }, page: { flex: 1, justifyContent: 'center', padding: 24, gap: 14 }, header: { padding: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { fontSize: 25, fontWeight: '700', color: '#19392d', flexShrink: 1 }, subtitle: { fontSize: 16, color: '#4e6056', marginTop: 12, marginBottom: 8 },
-  link: { color: '#116a50', fontWeight: '600' }, input: { backgroundColor: 'white', color: '#19392d', borderWidth: 1, borderColor: '#b8c9be', borderRadius: 10, padding: 14, fontSize: 16 },
-  button: { backgroundColor: '#176b50', borderRadius: 10, padding: 14, alignItems: 'center', marginVertical: 7 }, disabled: { opacity: 0.5 }, buttonText: { color: 'white', fontSize: 16, fontWeight: '600' },
-  tabs: { flexDirection: 'row', paddingHorizontal: 20, gap: 12 }, tab: { flex: 1, alignItems: 'center', padding: 12, borderBottomWidth: 2, borderBottomColor: 'transparent' }, selected: { borderBottomColor: '#176b50' },
-  content: { flex: 1, padding: 20 }, card: { backgroundColor: 'white', borderRadius: 12, padding: 18, marginTop: 12, gap: 7 }, bookTitle: { fontSize: 18, fontWeight: '700', color: '#19392d' }, meta: { color: '#65766a' },
-  empty: { textAlign: 'center', marginTop: 36, color: '#65766a' }, error: { color: '#ad312d' }, notice: { paddingHorizontal: 20, color: '#8b481e' }, camera: { flex: 1, borderRadius: 12, overflow: 'hidden' },
-});
-
-type Edition = {
-  title: string; subtitle: string; authors: string[]; publisher: string;
-  publishedDate: string; language: string; thumbnail?: string; isbn10?: string; isbn13?: string;
-};
-type Results = { items: Edition[]; more: boolean };
-type Draft = { title: string; author: string; isbn: string; publishedDate: string };
-
-function TitleSearch({ refresh, handleError }: {
-  refresh: () => Promise<void>;
-  handleError: (error: unknown, action: string) => void;
-}) {
-  const [title, setTitle] = useState('');
-  const [author, setAuthor] = useState('');
-  const [results, setResults] = useState<Results & { page: number; query: string }>();
-  const [draft, setDraft] = useState<Draft>();
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
-  const path = '/livres/search/external';
-  const query = 'title=' + encodeURIComponent(title.trim()) +
-    (author.trim() ? '&author=' + encodeURIComponent(author.trim()) : '');
-
-  async function search(params: string, page: number) {
-    setBusy(true);
-    setNotice('');
-    try {
-      const data = await request<Results>(path + '?' + params + '&page=' + page);
-      setResults({ ...data, page, query: params });
-    } catch (error) {
-      handleError(error, 'Recherche par titre');
-    } finally { setBusy(false); }
-  }
-
-  async function confirm() {
-    if (!draft) return;
-    setBusy(true);
-    try {
-      await request(path + '/confirm', 'POST', {
-        ...draft, isbn: draft.isbn.trim() || undefined, publishedDate: draft.publishedDate || undefined,
-      });
-      setDraft(undefined);
-      setNotice('Livre ajouté à votre bibliothèque.');
-      await refresh();
-    } catch (error) {
-      handleError(error, 'Ajout par titre');
-    } finally { setBusy(false); }
-  }
-
-  function action(label: string, press: () => void, disabled = false) {
-    return <Pressable accessibilityRole="button" disabled={busy || disabled} onPress={press}
-      style={[styles.button, (busy || disabled) && styles.disabled]}>
-      <Text style={styles.buttonText}>{label}</Text>
-    </Pressable>;
-  }
-
-  if (draft) {
-    const labels = { title: 'Titre', author: 'Auteur(s)', isbn: 'ISBN (facultatif)', publishedDate: 'Date (AAAA-MM-JJ, facultative)' };
-    return <View style={styles.card}>
-      {(Object.keys(labels) as (keyof Draft)[]).map(field => <View key={field}>
-        <Text>{labels[field]}</Text>
-        <TextInput style={styles.input} accessibilityLabel={labels[field]} value={draft[field]}
-          editable={!busy} maxLength={255} onChangeText={value => setDraft({ ...draft, [field]: value })} />
-      </View>)}
-      {action(busy ? 'Ajout…' : 'Ajouter à ma bibliothèque', confirm, !draft.title.trim() || !draft.author.trim())}
-      {action('Retour aux résultats', () => setDraft(undefined))}
-    </View>;
-  }
-
-  return <View>
-    <Text style={styles.subtitle}>Rechercher par titre</Text>
-    <TextInput style={styles.input} accessibilityLabel="Titre" placeholder="Germinal" value={title} onChangeText={setTitle} maxLength={255} />
-    <TextInput style={styles.input} accessibilityLabel="Auteur" placeholder="Auteur (facultatif)" value={author} onChangeText={setAuthor} maxLength={255} />
-    {action('Rechercher sur Google Books', () => search(query, 1), !title.trim())}
-    {busy && <ActivityIndicator accessibilityLabel="Recherche en cours" />}
-    {!!notice && <Text>{notice}</Text>}
-    {results && <>
-      <Text>{results.items.length ? 'Éditions · Page ' + results.page : 'Aucun résultat.'}</Text>
-      {results.items.map((book, index) => <View key={index} style={styles.card}>
-        {!!book.thumbnail && <Image source={{ uri: book.thumbnail }} style={{ width: 80, height: 115 }} resizeMode="contain" />}
-        <Text style={styles.bookTitle}>{[book.title, book.subtitle].filter(Boolean).join(' — ')}</Text>
-        <Text>{book.authors.join(', ') || 'Auteur inconnu'}</Text>
-        <Text style={styles.meta}>{[book.publisher, book.publishedDate, book.language,
-          book.isbn10 && 'ISBN-10 ' + book.isbn10, book.isbn13 && 'ISBN-13 ' + book.isbn13,
-          !book.isbn10 && !book.isbn13 && 'Sans ISBN'].filter(Boolean).join(' · ')}</Text>
-        {action('Choisir cette édition', () => setDraft({
-          title: book.title, author: book.authors.join(', ') || 'Auteur inconnu',
-          isbn: book.isbn13 || book.isbn10 || '',
-          publishedDate: /^\d{4}-\d{2}-\d{2}$/.test(book.publishedDate) ? book.publishedDate : '',
-        }))}
-      </View>)}
-      {results.page > 1 && action('Précédente', () => search(results.query, results.page - 1))}
-      {results.more && action('Suivante', () => search(results.query, results.page + 1))}
-    </>}
-  </View>;
 }

@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsDateString, IsISBN, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsDateString, IsISBN, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { normalizeIsbn } from './isbn.dto.js';
 
 function trim({ value }: { value: unknown }) {
@@ -47,11 +47,23 @@ export class ConfirmEditionDto extends TitleDto {
   @IsISBN('13')
   isbn?: string;
 
-  @ApiPropertyOptional({ type: String, format: 'date' })
+  @ApiPropertyOptional({ type: String, description: 'AAAA, AAAA-MM ou AAAA-MM-JJ' })
   @IsOptional()
-  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @Matches(/^(?!0000)\d{4}(?:-(?:0[1-9]|1[0-2])(?:-\d{2})?)?$/)
   @IsDateString({ strict: true })
   publishedDate?: string;
+
+  @ApiPropertyOptional({ type: String })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(255)
+  publisher?: string;
+
+  @ApiPropertyOptional({ type: Boolean, description: 'Accepter une fiche sans ISBN aux mêmes métadonnées' })
+  @IsOptional()
+  @IsBoolean()
+  reuse?: boolean;
 }
 
 export class EditionDto {

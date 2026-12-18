@@ -343,7 +343,7 @@ Depuis `api/`, lancer `npm run test:e2e` avec Docker pour vérifier la route sur
 
 ### Ajouter un livre par titre
 
-Sur la page Livres ou dans l’onglet d’ajout mobile, saisissez un titre et éventuellement un auteur. Choisissez une édition, vérifiez les champs puis confirmez. Les dates partielles restent visibles dans les résultats. Seules les dates complètes sont enregistrées. Les autres informations propres à l’édition (couverture, sous-titre, éditeur et langue) servent à la sélection.
+Sur la page Livres ou dans l’onglet d’ajout mobile, saisissez un titre et éventuellement un auteur. Choisissez une édition, vérifiez les champs puis confirmez. La migration 05 conserve l’éditeur et les dates partielles sans inventer de mois ni de jour. Les dates complètes restent dans date_publication.
 
-- `GET /v1/livres/search/external?title=Germinal&author=Zola&page=1` renvoie `items` (10 au maximum) et `more`. Le serveur classe les résultats par lots de 40 et les garde cinq minutes en mémoire. Configurez `GOOGLE_BOOKS_API_KEY` uniquement côté API.
-- `POST /v1/livres/search/external/confirm` accepte `title`, `author` et, facultativement, `isbn` et `publishedDate` (AAAA-MM-JJ). Les deux routes nécessitent une session. Un ISBN équivalent réutilise la fiche existante sans la modifier. Sans ISBN, les fiches sans identifiant sont rapprochées par titre et auteur, ce qui peut regrouper plusieurs éditions.
+- `GET /v1/livres/search/external?title=Germinal&author=Zola&page=1` renvoie `items` (10 au maximum) et `more`. Le serveur déduplique les lots de 40 et reclasse les éditions non affichées. Il les garde cinq minutes en mémoire. Configurez `GOOGLE_BOOKS_API_KEY` uniquement côté API.
+- `POST /v1/livres/search/external/confirm` accepte `title`, `author` et, facultativement, `isbn`, `publisher`, `reuse` et `publishedDate` (AAAA, AAAA-MM ou AAAA-MM-JJ). Les deux routes nécessitent une session. Un ISBN équivalent réutilise la fiche existante sans la modifier. Sans ISBN, une fiche de même titre, auteur, éditeur et date nécessite un accord explicite (`reuse: true`). En cas de correspondances multiples, précisez les métadonnées (409).

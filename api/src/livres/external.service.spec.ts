@@ -2,7 +2,6 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import type { DatabaseService } from '../database.service.js';
 import { BibliothequeService } from '../bibliotheque/bibliotheque.service.js';
-import { CoverService } from './cover.service.js';
 import { IsbnService } from './isbn.service.js';
 import { ExternalService } from './external.service.js';
 import { ConfirmEditionDto, SearchDto } from './dto/external.dto.js';
@@ -24,7 +23,7 @@ function fixture() {
   const db = {
     $transaction: (fn: (client: typeof tx) => unknown) => fn(tx),
   } as unknown as DatabaseService;
-  const service = new ExternalService(db, new BibliothequeService(db), new IsbnService(db), new CoverService(db));
+  const service = new ExternalService(db, new BibliothequeService(db), new IsbnService(db));
   return { tx, service };
 }
 
@@ -52,6 +51,7 @@ it('partage le cache entre pages sans enregistrer puis ajoute l’édition chois
   }));
   expect(tx.livres.create).toHaveBeenCalledWith({ data: {
     titre: 'Germinal', auteur: 'Émile Zola', isbn: '9782070612758', date_publication: null,
+    date_partielle: null, editeur: null,
   } });
   expect(tx.bibliotheque.create).toHaveBeenCalledWith(expect.objectContaining({
     data: { utilisateur_id: 1, livre_id: 5 },
@@ -74,4 +74,55 @@ it('ne conserve pas les erreurs Google Books', async () => {
   for (const status of [429, 503]) {
     await expect(service.search({ title: 'Germinal', page: 1 })).rejects.toMatchObject({ status });
   }
+});
+
+it('conserve le mode alternatif, déduplique et reclasse les éditions non affichées', async () => {
+  const { service } = fixture();
+  const items = Array.from({ length: 40 }, (_, rank) => ({
+    title: String(rank), rank, isbn10: rank === 0 ? '2070612759' : undefined,
+  }));
+  execute.mockResolvedValueOnce({ stdout: JSON.stringify({ items, alternative: true, more: true }) })
+    .mockResolvedValueOnce({ stdout: JSON.stringify({ more: false, items: [
+      { title: 'doublon', rank: 0, isbn13: '9782070612758' }, { title: 'Germinal', rank: 0 },
+    ] }) });
+  const page = (n: number) => service.search({ title: 'Germnal', page: n });
+  const first = await page(1);
+  expect((await page(4)).items[0].title).toBe('Germinal');
+  expect(await page(1)).toEqual(first);
+  expect((await page(5)).items).toHaveLength(1);
+  expect(execute).toHaveBeenCalledTimes(2);
+  expect(execute.mock.calls[1][1][1]).toBe('["germnal","",40,true]');
+});
+
+it('expire le cache après cinq minutes', async () => {
+  const { service } = fixture();
+  const query = { title: 'Roman', page: 1 };
+  execute.mockResolvedValue({ stdout: '{"items":[],"more":false}' });
+  vi.useFakeTimers();
+  try {
+    await service.search(query);
+    vi.advanceTimersByTime(300000);
+    await service.search(query);
+    expect(execute).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('préserve la précision des dates et refuse les dates impossibles', async () => {
+  for (const publishedDate of ['2024', '2024-02', '2024-02-29', '2023-02-29', '2024-13']) {
+    const dto = plainToInstance(ConfirmEditionDto, { title: 'Roman', author: 'Auteur', publishedDate });
+    expect((await validate(dto)).length === 0).toBe(!['2023-02-29', '2024-13'].includes(publishedDate));
+  }
+});
+
+it('exige un accord et une correspondance unique sans ISBN', async () => {
+  const { service, tx } = fixture();
+  const dto = { title: 'Roman', author: 'Auteur' };
+  tx.$queryRaw.mockResolvedValue([{ id: 2 }]);
+  await expect(service.confirm(1, dto)).rejects.toMatchObject({ status: 409 });
+  expect(await service.confirm(1, { ...dto, reuse: true })).toEqual({ id: 2 });
+  tx.$queryRaw.mockResolvedValue([{ id: 2 }, { id: 3 }]);
+  await expect(service.confirm(1, { ...dto, reuse: true })).rejects.toMatchObject({ status: 409 });
+  expect(tx.livres.create).not.toHaveBeenCalled();
 });

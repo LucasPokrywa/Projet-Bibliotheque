@@ -1,0 +1,3 @@
+ALTER TABLE livres
+    ADD COLUMN IF NOT EXISTS editeur VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS date_partielle VARCHAR(7);

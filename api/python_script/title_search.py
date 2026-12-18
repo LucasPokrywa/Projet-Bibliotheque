@@ -32,23 +32,33 @@ def score(query, value):
 
 
 def edition(item):
-    info = item.get("volumeInfo") or {}
+    info = item.get("volumeInfo") if isinstance(item, dict) else None
+    if not isinstance(info, dict):
+        return None
+
+    def values(field):
+        value = info.get(field)
+        return value if isinstance(value, list) else []
+
     def string(field):
         value = info.get(field)
         return value.strip() if isinstance(value, str) else ""
 
     book = {key: string(key) for key in ("title", "subtitle", "publisher", "publishedDate", "language")}
-    book["authors"] = [a for a in info.get("authors") or [] if isinstance(a, str)]
-    for code in info.get("industryIdentifiers") or []:
+    book["authors"] = [a.strip() for a in values("authors") if isinstance(a, str) and a.strip()]
+    for code in values("industryIdentifiers"):
+        if not isinstance(code, dict):
+            continue
         if code.get("type") in ("ISBN_10", "ISBN_13") and isinstance(code.get("identifier"), str):
             book[code["type"].lower().replace("_", "")] = code["identifier"]
-    url = (info.get("imageLinks") or {}).get("thumbnail") or ""
-    if re.match(r"^https?://books\.google(?:usercontent)?\.com/", url):
+    links = info.get("imageLinks")
+    url = links.get("thumbnail") if isinstance(links, dict) else None
+    if isinstance(url, str) and re.match(r"^https?://books\.google(?:usercontent)?\.com/", url):
         book["thumbnail"] = url.replace("http:", "https:")
     return book
 
 
-def search(title, author, offset):
+def search(title, author, offset, alternative=False):
     source = GoogleBooksSource()
     title, author = normalize(title), normalize(author)
 
@@ -60,16 +70,21 @@ def search(title, author, offset):
         data = response.json()
         items = data.get("items") or []
         books = [edition(item) for item in items]
-        books = [b for b in books if b["title"]]
-        books.sort(key=lambda b: score(title, b["title"]) +
-                   (score(author, " ".join(b["authors"])) if author else 0))
+        books = [b for b in books if b and b["title"]]
+        for book in books:
+            book["rank"] = score(title, book["title"])
+            if author:
+                book["rank"] += score(author, " ".join(book["authors"]))
+        books.sort(key=lambda book: book["rank"])
         return {"items": books, "more": len(items) == 40 and data.get("totalItems", 0) > offset + 40}
 
-    result = fetch("intitle:" + title)
-    if not result["items"] and not offset:
+    result = fetch(title if alternative else "intitle:" + title)
+    if not result["items"] and not offset and not alternative:
         # Recherche libre pour bénéficier des corrections de Google.
         result = fetch(title)
-        result["more"] = False
+        alternative = True
+    if alternative:
+        result["alternative"] = True
     return result
 
 

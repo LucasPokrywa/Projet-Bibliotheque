@@ -62,6 +62,7 @@ export class LivresController {
   @Get('search/external')
   @ApiOperation({ summary: 'Rechercher par titre sur Google Books (10 éditions par page)' })
   @ApiOkResponse({ type: SearchResultDto })
+  @ApiTooManyRequestsResponse({ description: 'Limite de requêtes ou quota Google Books atteint' })
   @ApiServiceUnavailableResponse({ description: 'Google Books indisponible' })
   searchExternal(@Query() query: SearchDto) {
     return this.external.search(query);
@@ -70,7 +71,7 @@ export class LivresController {
   @Post('search/external/confirm')
   @ApiOperation({ summary: 'Ajouter une édition après vérification' })
   @ApiCreatedResponse({ schema: { type: 'object', properties: { id: { type: 'integer' } } } })
-  @ApiConflictResponse({ description: 'Livre déjà dans votre bibliothèque' })
+  @ApiConflictResponse({ description: 'Livre déjà ajouté ou édition sans ISBN à préciser ou confirmer' })
   confirmEdition(@CurrentSession() session: SessionIdentity, @Body() dto: ConfirmEditionDto) {
     return this.external.confirm(session.userId, dto);
   }

@@ -1,3 +1,4 @@
+import { ExternalService } from '../dist/livres/external.service.js';
 import { searchQuery } from '../dist/bibliotheque/search.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -150,6 +151,25 @@ test('API v1 avec PostgreSQL éphémère', async t => {
   assert.deepEqual((await search('collection')).map(row => row.livre_id), ids);
   const plan = await db.$queryRaw`EXPLAIN (ANALYZE, BUFFERS) ${searchQuery(id, 'collectoin')}`;
   t.diagnostic(plan.map(row => row['QUERY PLAN']).join('\n'));
+  const external = '/livres/search/external';
+  const confirm = external + '/confirm';
+  const edition = { title: 'Germinal', author: 'Zola', publishedDate: '1885-03', publisher: 'A' };
+  app.get(ExternalService).fetchBooks = async () => ({
+    items: [{ title: edition.title, authors: [edition.author], rank: 0 }], more: false,
+  });
+  assert.equal((await get(external + '?title=Germnal', a)).data.items[0].title, edition.title);
+  await post(confirm, null, edition, 401);
+  const added = await Promise.all([a, b].map(cookie =>
+    post(confirm, cookie, { ...edition, reuse: true }, 201)));
+  const shared = added[0].data.id;
+  assert.equal(added[1].data.id, shared);
+  assert.ok((await search('Germinal', a)).some(row => row.livre_id === shared));
+  const stored = await db.livres.findUniqueOrThrow({ where: { id: shared } });
+  assert.equal(stored.date_partielle, '1885-03');
+  assert.equal(stored.date_publication, null);
+  await post(confirm, a, edition, 409);
+  const other = await post(confirm, a, { ...edition, publisher: 'B' }, 201);
+  assert.notEqual(other.data.id, shared);
   await post('/auth/logout', a, undefined, 204);
   await get('/users/me', a, 401);
   await post('/auth/logout-all', b, undefined, 204);

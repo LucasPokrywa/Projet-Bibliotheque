@@ -28,6 +28,9 @@ describe('AppController (e2e)', () => {
       .expect('Hello World!');
   });
 
+  it('protège la recherche externe', () =>
+    request(app.getHttpServer()).get('/v1/livres/search/external?title=Germinal').expect(401));
+
   afterEach(async () => {
     await app.close();
   });

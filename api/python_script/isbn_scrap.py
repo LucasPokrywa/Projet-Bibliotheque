@@ -17,17 +17,14 @@ class GoogleBooksSource:
     def __init__(self, api_key: str | None = None):
         self.api_key = api_key or os.environ.get("GOOGLE_BOOKS_API_KEY")
 
-    def get_book(self, isbn: str) -> dict | None:
-        params = {"q": f"isbn:{isbn}"}
-
+    def volumes(self, query, timeout=10, **options):
+        params = {"q": query, **options}
         if self.api_key:
             params["key"] = self.api_key
+        return requests.get(self.BASE_URL, params=params, timeout=timeout)
 
-        response = requests.get(
-            self.BASE_URL,
-            params=params,
-            timeout=10
-        )
+    def get_book(self, isbn: str) -> dict | None:
+        response = self.volumes(f"isbn:{isbn}")
 
         if response.status_code != 200:
             return None

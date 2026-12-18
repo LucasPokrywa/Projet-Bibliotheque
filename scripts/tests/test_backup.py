@@ -103,6 +103,9 @@ def main():
             print('OK : données et séquences restaurées ; refus d’écraser les bases existantes', flush=True)
 
             run('./scripts/migrate.sh')
+            sql("UPDATE livres SET editeur = 'Test', date_partielle = '2025-03';")
+            run('./scripts/migrate.sh')
+            assert sql('SELECT titre, editeur, date_partielle FROM livres;') == 'Livre test|Test|2025-03'
             assert sql('SELECT permission FROM utilisateurs;') == '0'
             before = json.loads(run('./scripts/restic.sh', 'snapshots', '--json'))
             mark = (work / 'state/last-backup-success').read_text()

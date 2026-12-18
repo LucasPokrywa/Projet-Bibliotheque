@@ -11,4 +11,8 @@ export class LivreResponseDto {
   isbn: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   date_publication: string | null;
+  @ApiProperty({ type: String, nullable: true })
+  editeur: string | null;
+  @ApiProperty({ type: String, nullable: true })
+  date_partielle: string | null;
 }

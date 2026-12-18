@@ -1,0 +1,139 @@
+<section aria-labelledby="by-title">
+  <h2 id="by-title">Rechercher par titre</h2>
+  <form id="title-query">
+    <label>Titre<input required maxlength="255" placeholder="Germinal" /></label>
+    <label>Auteur (facultatif)<input maxlength="255" placeholder="Émile Zola" /></label>
+    <button>Rechercher sur Google Books</button>
+  </form>
+  <p id="edition-status" role="status"></p>
+  <div id="editions"></div>
+  <form id="edition-edit" hidden>
+    <label>Titre<input required maxlength="255" /></label>
+    <label>Auteur(s)<input required maxlength="255" /></label>
+    <label>ISBN (facultatif)<input maxlength="24" /></label>
+    <label>Date facultative (AAAA, AAAA-MM ou AAAA-MM-JJ)<input maxlength="10" /></label>
+    <label>Éditeur<input maxlength="255" /></label>
+    <label id="reuse-label"><input type="checkbox" /> Accepter une fiche sans ISBN de même titre, auteur, éditeur et date</label>
+    <button>Ajouter à ma bibliothèque</button>
+    <button type="button">Retour aux résultats</button>
+  </form>
+</section>
+<style>
+  form:not([hidden]), label, #editions:not([hidden]) { display:grid; gap:.75rem }
+  #editions :global(article) { padding:1rem; border:1px solid currentColor; border-radius:1rem; overflow-wrap:anywhere }
+  #editions :global(img) { float:left; margin:0 1rem 1rem 0; width:80px }
+</style>
+<script>
+  type Edition = {
+    title:string; subtitle:string; authors:string[]; publisher:string; publishedDate:string;
+    language:string; isbn10?:string; isbn13?:string; thumbnail?:string;
+  };
+  import { API_URL } from '../lib/auth';
+  const url = API_URL + '/livres/search/external';
+  const query = document.querySelector<HTMLFormElement>('#title-query')!;
+  const edit = document.querySelector<HTMLFormElement>('#edition-edit')!;
+  const list = document.querySelector<HTMLElement>('#editions')!;
+  const status = document.querySelector<HTMLElement>('#edition-status')!;
+  const [title, author] = query.querySelectorAll('input');
+  const [name, writers, isbn, date, publisher, reuse] = edit.querySelectorAll('input');
+
+  edit.oninput = event => {
+    if (event.target !== reuse) reuse.checked = false;
+  };
+
+  function showEdit(active:boolean) {
+    query.hidden = active;
+    list.hidden = active;
+    edit.hidden = !active;
+    status.textContent = '';
+  }
+  edit.querySelector('button[type=button]')!.addEventListener('click', () => showEdit(false));
+
+  async function run(message:string, task:()=>Promise<Response>) {
+    const buttons = query.parentElement!.querySelectorAll('button');
+    buttons.forEach(button => button.disabled = true);
+    status.textContent = message;
+    try {
+      const response = await task();
+      if (!response.ok) {
+        status.textContent = response.status === 401 ? 'Connectez-vous pour continuer.' :
+          response.status === 409 ? 'Livre déjà ajouté ou édition à préciser. Sans ISBN, vérifiez l’éditeur et la date avant d’accepter une fiche existante.' :
+          response.status === 429 ? 'Trop de requêtes. Réessayez plus tard.' :
+          response.status === 400 ? 'Vérifiez les champs, la date et l’ISBN.' :
+          'Service indisponible. Réessayez plus tard.';
+        return;
+      }
+      return response;
+    } catch {
+      status.textContent = 'Connexion impossible. Réessayez plus tard.';
+    } finally {
+      buttons.forEach(button => button.disabled = false);
+    }
+  }
+
+  function button(label:string, action:()=>void) {
+    const el = document.createElement('button');
+    el.textContent = label;
+    el.onclick = action;
+    return el;
+  }
+
+  async function search(params:string, page:number) {
+    const response = await run('Recherche en cours…', () =>
+      fetch(url + '?' + params + '&page=' + page, { credentials:'include' }));
+    if (!response) return;
+    const { items, more }: { items:Edition[]; more:boolean } = await response.json();
+    list.replaceChildren();
+    status.textContent = items.length ? 'Éditions · Page ' + page : 'Aucun résultat.';
+    for (const book of items) {
+      const card = document.createElement('article');
+      if (book.thumbnail) {
+        const image = new Image();
+        image.alt = '';
+        image.src = book.thumbnail;
+        card.append(image);
+      }
+      const heading = document.createElement('h3');
+      heading.textContent = [book.title, book.subtitle].filter(Boolean).join(' — ');
+      const details = document.createElement('p');
+      details.textContent = [book.authors.join(', ') || 'Auteur inconnu', book.publisher,
+        book.publishedDate, book.language, book.isbn10 && 'ISBN-10 ' + book.isbn10,
+        book.isbn13 && 'ISBN-13 ' + book.isbn13, !book.isbn10 && !book.isbn13 && 'Sans ISBN'].filter(Boolean).join(' · ');
+      card.append(heading, details, button('Choisir cette édition', () => {
+        name.value = book.title;
+        writers.value = book.authors.join(', ');
+        publisher.value = book.publisher;
+        reuse.checked = false;
+        isbn.value = book.isbn13 || book.isbn10 || '';
+        date.value = book.publishedDate;
+        showEdit(true);
+        name.focus();
+      }));
+      list.append(card);
+    }
+    if (page > 1) list.append(button('Précédente', () => search(params, page - 1)));
+    if (more) list.append(button('Suivante', () => search(params, page + 1)));
+    status.scrollIntoView();
+  }
+
+  query.onsubmit = event => {
+    event.preventDefault();
+    if (!title.value.trim()) { status.textContent = 'Saisissez un titre.'; return; }
+    const params = new URLSearchParams({ title:title.value.trim() });
+    if (author.value.trim()) params.set('author', author.value.trim());
+    void search(params.toString(), 1);
+  };
+  edit.onsubmit = async event => {
+    event.preventDefault();
+    const response = await run('Ajout en cours…', () => fetch(url + '/confirm', {
+      method:'POST', credentials:'include', headers:{ 'Content-Type':'application/json' },
+      body:JSON.stringify({ title:name.value, author:writers.value,
+        publisher: publisher.value, reuse: reuse.checked,
+        isbn:isbn.value.trim() || undefined, publishedDate:date.value || undefined }),
+    }));
+    if (response) {
+      showEdit(false);
+      status.textContent = 'Livre ajouté à votre bibliothèque.';
+    }
+  };
+</script>

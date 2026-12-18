@@ -1,3 +1,7 @@
+import { Query } from '@nestjs/common';
+import { ApiConflictResponse, ApiCreatedResponse } from '@nestjs/swagger';
+import { ExternalService } from '../livres/external.service.js';
+import { SearchDto, SearchResultDto, ConfirmEditionDto } from '../livres/dto/external.dto.js';
 import {
   ApiUnprocessableEntityResponse,
   ApiGatewayTimeoutResponse,
@@ -55,7 +59,25 @@ import { LivresService } from '../livres/livres.service.js';
 @Controller('v1/livres')
 @UseGuards(AuthGuard)
 export class LivresController {
+  @Get('search/external')
+  @ApiOperation({ summary: 'Rechercher par titre sur Google Books (10 éditions par page)' })
+  @ApiOkResponse({ type: SearchResultDto })
+  @ApiTooManyRequestsResponse({ description: 'Limite de requêtes ou quota Google Books atteint' })
+  @ApiServiceUnavailableResponse({ description: 'Google Books indisponible' })
+  searchExternal(@Query() query: SearchDto) {
+    return this.external.search(query);
+  }
+
+  @Post('search/external/confirm')
+  @ApiOperation({ summary: 'Ajouter une édition après vérification' })
+  @ApiCreatedResponse({ schema: { type: 'object', properties: { id: { type: 'integer' } } } })
+  @ApiConflictResponse({ description: 'Livre déjà ajouté ou édition sans ISBN à préciser ou confirmer' })
+  confirmEdition(@CurrentSession() session: SessionIdentity, @Body() dto: ConfirmEditionDto) {
+    return this.external.confirm(session.userId, dto);
+  }
+
   constructor(
+    @Inject(ExternalService) private readonly external: ExternalService,
     @Inject(LivresService) private readonly livres: LivresService,
     @Inject(IsbnService) private readonly isbn: IsbnService,
     @Inject(CoverService) private readonly cover: CoverService,

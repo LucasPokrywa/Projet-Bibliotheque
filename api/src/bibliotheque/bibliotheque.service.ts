@@ -23,9 +23,9 @@ export class BibliothequeService {
     );
   }
 
-  async add(userId: number, livreId: number) {
+  async add(userId: number, livreId: number, db: Pick<DatabaseService, 'bibliotheque'> = this.db) {
     try {
-      return await this.db.bibliotheque.create({ data: { utilisateur_id: userId, livre_id: livreId }, select: fields });
+      return await db.bibliotheque.create({ data: { utilisateur_id: userId, livre_id: livreId }, select: fields });
     } catch (error) {
       const code = (error as { code?: string }).code;
       if (code === 'P2002') throw new ConflictException('Livre déjà dans votre bibliothèque');

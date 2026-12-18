@@ -4,10 +4,32 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches: [main]
   workflow_dispatch:
   
 jobs:
+  api-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci --prefix api
+      - run: npm run test:e2e --prefix api
+
   deploy:
+    needs: api-e2e
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    concurrency: production-vps
     runs-on: ubuntu-latest
 
     steps:
@@ -22,5 +44,6 @@ jobs:
             cd "${{ vars.VPS_PROJECT_PATH }}"
             git sparse-checkout set --no-cone '/*' '!/mobile/'
             git fetch origin main
-            git reset --hard origin/main
+            test "$(git rev-parse origin/main)" = "${{ github.sha }}" || exit 0
+            git reset --hard "${{ github.sha }}"
             ./start.sh --production

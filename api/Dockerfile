@@ -29,7 +29,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=build --chown=node:node /api/dist ./dist
 
-COPY --chown=node:node python_script/isbn_scrap.py python_script/cover_recognition.py ./python_script/
+COPY --chown=node:node python_script/isbn_scrap.py python_script/cover_recognition.py python_script/title_search.py ./python_script/
 
 USER node
 EXPOSE 3000

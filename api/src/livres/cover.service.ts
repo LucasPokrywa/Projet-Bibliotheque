@@ -187,9 +187,9 @@ export class CoverService {
     return Buffer.from(secret);
   }
 
-  private findMatches(
+  findMatches(
     db: Prisma.TransactionClient,
-    book: Recognition,
+    book: Pick<Recognition, 'title' | 'authors'>,
     id?: number,
   ) {
     return db.$queryRaw<CoverMatchDto[]>`

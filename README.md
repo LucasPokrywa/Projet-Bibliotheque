@@ -340,3 +340,10 @@ Avec une session valide, `GET /v1/bibliotheque/search?q=ventre` renvoie jusqu’
 PostgreSQL normalise les titres de la bibliothèque personnelle. Dès trois caractères, les résultats littéraux sont suivis des titres proches par distance d’édition puis par similarité de mots (seuil 0,4). L’index unique sur `(utilisateur_id, livre_id)` permet de cibler la collection. Un filtre obligatoire par trigrammes pourrait éliminer des titres valides pour Levenshtein. Aucun index GIN supplémentaire n’est créé.
 
 Depuis `api/`, lancer `npm run test:e2e` avec Docker pour vérifier la route sur PostgreSQL éphémère.
+
+### Ajouter un livre par titre
+
+Sur la page Livres ou dans l’onglet d’ajout mobile, saisissez un titre et éventuellement un auteur. Choisissez une édition, vérifiez les champs puis confirmez. Les dates partielles restent visibles dans les résultats. Seules les dates complètes sont enregistrées. Les autres informations propres à l’édition (couverture, sous-titre, éditeur et langue) servent à la sélection.
+
+- `GET /v1/livres/search/external?title=Germinal&author=Zola&page=1` renvoie `items` (10 au maximum) et `more`. Le serveur classe les résultats par lots de 40 et les garde cinq minutes en mémoire. Configurez `GOOGLE_BOOKS_API_KEY` uniquement côté API.
+- `POST /v1/livres/search/external/confirm` accepte `title`, `author` et, facultativement, `isbn` et `publishedDate` (AAAA-MM-JJ). Les deux routes nécessitent une session. Un ISBN équivalent réutilise la fiche existante sans la modifier. Sans ISBN, les fiches sans identifiant sont rapprochées par titre et auteur, ce qui peut regrouper plusieurs éditions.

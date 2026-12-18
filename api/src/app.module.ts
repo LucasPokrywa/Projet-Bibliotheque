@@ -1,3 +1,4 @@
+import { ExternalService } from './livres/external.service.js';
 import { ExportController } from './v1/export.controller.js';
 import { ExportService } from './export.service.js';
 import { AdminGuard } from './auth/admin.guard.js';
@@ -43,6 +44,7 @@ import { BibliothequeService } from './bibliotheque/bibliotheque.service.js';
     ExportService,
     UsersService,
     LivresService,
+    ExternalService,
     IsbnService,
     CoverService,
     BibliothequeService,

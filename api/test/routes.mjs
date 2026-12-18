@@ -65,7 +65,7 @@ test('API v1 avec PostgreSQL éphémère', async t => {
     const cookie = (await post('/auth/login', null, credentials)).cookie;
     assert.match(cookie, /^bibliotheque_session=.+/);
     const me = (await get('/users/me', cookie)).data;
-    assert.equal(me.email, credentials.email);
+    assert.equal(me.email, credentials.email.toLowerCase());
     return { cookie, id: me.id };
   }
   const { cookie: a, id } = await account('Alice');

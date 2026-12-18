@@ -1,3 +1,4 @@
+import { SearchDto } from '../bibliotheque/dto/search.dto.js';
 import {
   ApiTags,
   ApiOperation,
@@ -24,6 +25,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard, CurrentSession } from '../auth/auth.guard.js';
@@ -50,6 +52,16 @@ export class BibliothequeController {
   @Get()
   list(@CurrentSession() session: SessionIdentity) {
     return this.bibliotheque.list(session.userId);
+  }
+
+  @ApiOperation({
+    summary: 'Rechercher par titre dans sa bibliothèque',
+    description: 'Au plus 20 livres par pertinence. Recherche approximative dès 3 caractères. Une recherche vide renvoie [].',
+  })
+  @ApiOkResponse({ type: BibliothequeLivreResponseDto, isArray: true })
+  @Get('search')
+  search(@CurrentSession() session: SessionIdentity, @Query() dto: SearchDto) {
+    return this.bibliotheque.search(session.userId, dto.q);
   }
 
   @ApiOperation({ summary: 'Ajouter un livre à sa bibliothèque' })

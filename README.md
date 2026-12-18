@@ -330,3 +330,13 @@ Chaque compte peut générer un export par période de 60 minutes, tous formats 
 Les routes administratives vérifient en base à chaque requête que `utilisateurs.permission` vaut 1. La valeur 0 correspond au compte standard. Rechargez le profil ou rouvrez les paramètres après un changement de droits. Une session absente ou expirée renvoie 401, des droits insuffisants 403 et une table ou un format invalide 400.
 
 Le JSON contient un tableau et conserve les types, les valeurs nulles et les identifiants. Les dates sont au format ISO 8601. Le CSV utilise la virgule, une ligne d’en-tête et une apostrophe devant les textes susceptibles de déclencher une formule. Dans un tableur, importez la colonne ISBN comme texte pour conserver les zéros initiaux. Les mots de passe, sessions et couvertures sont exclus. Conservez les fichiers contenant des données personnelles dans un emplacement protégé.
+
+### Recherche dans la bibliothèque
+
+Pour une base existante, appliquer `bdd/migrations/04-search.sql` après les migrations précédentes avec un rôle autorisé à installer les extensions. L’image PostgreSQL le fait automatiquement sur un volume neuf.
+
+Avec une session valide, `GET /v1/bibliotheque/search?q=ventre` renvoie jusqu’à 20 livres par pertinence. Le paramètre `q` est obligatoire (255 caractères maximum). Une valeur vide renvoie `[]`. Effacer la saisie rétablit la liste complète dans les clients.
+
+PostgreSQL normalise les titres de la bibliothèque personnelle. Dès trois caractères, les résultats littéraux sont suivis des titres proches par distance d’édition puis par similarité de mots (seuil 0,4). L’index unique sur `(utilisateur_id, livre_id)` permet de cibler la collection. Un filtre obligatoire par trigrammes pourrait éliminer des titres valides pour Levenshtein. Aucun index GIN supplémentaire n’est créé.
+
+Depuis `api/`, lancer `npm run test:e2e` avec Docker pour vérifier la route sur PostgreSQL éphémère.

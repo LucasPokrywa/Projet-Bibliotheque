@@ -7,6 +7,8 @@ import Navbar from '../components/Navbar.astro';
 	<Navbar />
 	<main id="contenu" class="bibliotheque-page">
 		<header class="page-heading"><p class="eyebrow">Votre collection</p><h1>Ma bibliothèque</h1><p class="intro">Vos histoires préférées, celles à découvrir et celles qui restent.</p><a class="button secondary" href="/livres">Ajouter un livre <span aria-hidden="true">&nbsp;↗</span></a></header>
+		<label for="titre">Rechercher par titre</label>
+		<input id="titre" type="search" maxlength="255" placeholder="Titre du livre…" />
 		<p id="bibliotheque-status" role="status">Chargement de vos livres…</p>
 		<p id="bibliotheque-login" hidden><a href="/login">Se connecter</a></p>
 		<ul id="bibliotheque-livres" aria-label="Mes livres" hidden></ul>
@@ -16,7 +18,20 @@ import Navbar from '../components/Navbar.astro';
 <script>
 	import { getSession } from '../lib/auth';
 	const apiUrl = 'https://api.bibliotheque.lucaspokrywa.site/v1/bibliotheque';
+	const recherche = document.querySelector<HTMLInputElement>('#titre')!;
+	let timer: ReturnType<typeof setTimeout>;
+	let active: AbortController | undefined;
+	recherche.addEventListener('input', () => {
+		active?.abort();
+		clearTimeout(timer);
+		timer = setTimeout(() => void chargerBibliotheque(), 300);
+	});
+
 	async function chargerBibliotheque(refresh = false) {
+		active?.abort();
+		active = new AbortController();
+		const { signal } = active;
+		const q = recherche.value.trim();
 		const status = document.querySelector<HTMLParagraphElement>('#bibliotheque-status');
 		const login = document.querySelector<HTMLParagraphElement>('#bibliotheque-login');
 		const liste = document.querySelector<HTMLUListElement>('#bibliotheque-livres');
@@ -28,16 +43,19 @@ import Navbar from '../components/Navbar.astro';
 
 		try {
 			const user = await getSession(refresh);
+			if (signal.aborted) return;
 			if (user === null) {
 				status.textContent = 'Connectez-vous pour consulter votre bibliothèque.';
 				login.hidden = false;
 				return;
 			}
 			if (!user) throw new Error('Session indisponible');
-			const response = await fetch(apiUrl, {
+			const response = await fetch(q ? apiUrl + '/search?' + new URLSearchParams({ q }) : apiUrl, {
+				signal,
 				credentials: 'include',
 				cache: 'no-store',
 			});
+			if (signal.aborted) return;
 			if (response.status === 401) {
 				status.textContent = 'Connectez-vous pour consulter votre bibliothèque.';
 				login.hidden = false;
@@ -46,13 +64,14 @@ import Navbar from '../components/Navbar.astro';
 			if (!response.ok) throw new Error('Chargement impossible');
 
 			const livres: unknown = await response.json();
+			if (signal.aborted) return;
 			if (!Array.isArray(livres) || !livres.every((livre) =>
 				livre && Number.isSafeInteger(livre.livre_id) && livre.livre_id > 0 &&
 				typeof livre.lu === 'boolean' && typeof livre.titre === 'string' && typeof livre.auteur === 'string'
 			)) throw new Error('Réponse invalide');
 
 			if (livres.length === 0) {
-				status.textContent = 'Votre bibliothèque est vide.';
+				status.textContent = q ? 'Aucun livre ne correspond à votre recherche.' : 'Votre bibliothèque est vide.';
 				return;
 			}
 
@@ -116,6 +135,7 @@ import Navbar from '../components/Navbar.astro';
 			liste.hidden = false;
 			status.textContent = '';
 		} catch {
+			if (signal.aborted) return;
 			status.textContent = 'Impossible de charger vos livres. Réessayez en actualisant la page.';
 		}
 	}

@@ -1,3 +1,4 @@
+import { filterLibrary } from './librarySearch';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -17,7 +18,6 @@ const coverOcr = Platform.OS === 'web' ? null : requireOptionalNativeModule<{
   recognizeText(uri: string): Promise<OcrResult>;
 }>('ExpoOcrKit');
 const normalize = (value: string) => value.replace(/[\s-]/g, '').toUpperCase();
-const searchable = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function validIsbn(value: string) {
   if (/^\d{9}[\dX]$/.test(value)) {
     return value.split('').reduce((sum, char, i) => sum + (char === 'X' ? 10 : Number(char)) * (10 - i), 0) % 11 === 0;
@@ -38,6 +38,7 @@ export default function App() {
   const [admin, setAdmin] = useState(false);
   const [books, setBooks] = useState<Book[]>([]);
   const [search, setSearch] = useState('');
+  const [matches, setMatches] = useState<number[] | null>(null);
   const [updatingBook, setUpdatingBook] = useState<number | null>(null);
   const [isbn, setIsbn] = useState('');
   const [found, setFound] = useState<FoundBook | null>(null);
@@ -311,10 +312,24 @@ export default function App() {
     </Pressable>
   );
 
-  const query = searchable(search.trim());
-  const visibleBooks = query ? books.filter(book =>
-    [book.titre, book.auteur, book.isbn ?? ''].some(value => searchable(value).includes(query))
-  ) : books;
+  const term = search.trim();
+  useEffect(() => {
+    setMatches(null);
+    if (!authenticated || !term) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      request<Book[]>('/bibliotheque/search?q=' + encodeURIComponent(term))
+        .then(rows => { if (active) setMatches(rows.map(row => row.livre_id)); })
+        .catch(error => {
+          if (!active) return;
+          setMatches([]);
+          handleError(error, 'Recherche par titre');
+        });
+    }, 300);
+    return () => { active = false; clearTimeout(timer); };
+  }, [term, authenticated, books, handleError]);
+
+  const visibleBooks = filterLibrary(books, term, matches);
 
   return <SafeAreaProvider><SafeAreaView style={styles.root}>
     <StatusBar style="dark" />
@@ -353,11 +368,11 @@ export default function App() {
           <>
             <Text style={styles.bookTitle}>Rechercher dans mes livres</Text>
             <Text style={styles.subtitle}>Par titre, auteur ou ISBN</Text>
-            <TextInput style={styles.input} placeholder="Titre, auteur ou ISBN…" placeholderTextColor="#65766a" accessibilityLabel="Rechercher dans ma bibliothèque" value={search} onChangeText={setSearch} autoCapitalize="none" autoCorrect={false} returnKeyType="search" clearButtonMode="while-editing" />
+            <TextInput style={styles.input} placeholder="Titre, auteur ou ISBN…" placeholderTextColor="#65766a" accessibilityLabel="Rechercher dans ma bibliothèque" maxLength={255} value={search} onChangeText={setSearch} autoCapitalize="none" autoCorrect={false} returnKeyType="search" clearButtonMode="while-editing" />
             {!!search && button('Effacer la recherche', () => setSearch(''))}
           </>
           {button('Actualiser', () => void refresh())}
-          <FlatList data={visibleBooks} keyExtractor={book => String(book.livre_id)} keyboardShouldPersistTaps="handled" ListEmptyComponent={<Text style={styles.empty}>{books.length === 0 ? 'Votre bibliothèque est vide.' : 'Aucun livre ne correspond à votre recherche.'}</Text>}
+          <FlatList data={visibleBooks} keyExtractor={book => String(book.livre_id)} keyboardShouldPersistTaps="handled" ListEmptyComponent={<Text style={styles.empty}>{term && matches === null ? 'Recherche en cours…' : books.length === 0 ? 'Votre bibliothèque est vide.' : 'Aucun livre ne correspond à votre recherche.'}</Text>}
             renderItem={({ item }) => <View style={styles.card}><Text style={styles.bookTitle}>{item.titre}</Text><Text>{item.auteur}</Text><Text style={styles.meta}>{item.lu ? 'Lu' : 'Non lu'}{item.isbn ? ` · ISBN ${item.isbn}` : ''}</Text>
               {button(updatingBook === item.livre_id ? 'Enregistrement…' : item.lu ? 'Marquer comme non lu' : 'Marquer comme lu', () => void toggleRead(item), updatingBook !== null)}
             </View>} />
